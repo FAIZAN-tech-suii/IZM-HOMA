@@ -1,0 +1,61 @@
+ALTER TABLE customers ADD COLUMN gst_no TEXT;
+ALTER TABLE items ADD COLUMN gst_rate REAL DEFAULT 0;
+ALTER TABLE items ADD COLUMN stock_qty REAL DEFAULT 0;
+ALTER TABLE items ADD COLUMN reorder_level REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN customer_type TEXT DEFAULT 'Individual';
+ALTER TABLE bills ADD COLUMN gst_no TEXT;
+ALTER TABLE bills ADD COLUMN order_type TEXT DEFAULT 'Delivery';
+ALTER TABLE bills ADD COLUMN delivery_employee_id INTEGER;
+ALTER TABLE bills ADD COLUMN reference_no TEXT;
+ALTER TABLE bills ADD COLUMN note TEXT;
+ALTER TABLE bills ADD COLUMN invoice_notes TEXT;
+ALTER TABLE bills ADD COLUMN gross_amount REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN discount_pct REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN discount_amount REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN taxable_amount REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN cgst_pct REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN cgst_amount REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN sgst_pct REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN sgst_amount REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN grand_total REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN payment_mode TEXT;
+ALTER TABLE bills ADD COLUMN paid_amount REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN balance_amount REAL DEFAULT 0;
+ALTER TABLE bills ADD COLUMN created_by TEXT;
+ALTER TABLE bills ADD COLUMN created_at TEXT DEFAULT CURRENT_TIMESTAMP;
+CREATE TABLE IF NOT EXISTS bill_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bill_id INTEGER NOT NULL,
+  item_id INTEGER NOT NULL,
+  item_name TEXT NOT NULL,
+  unit_type TEXT,
+  rate REAL DEFAULT 0,
+  sale_qty REAL DEFAULT 0,
+  r_qty REAL DEFAULT 0,
+  g_qty REAL DEFAULT 0,
+  total_qty REAL DEFAULT 0,
+  amount REAL DEFAULT 0,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS invoice_sequences (id INTEGER PRIMARY KEY CHECK(id=1), last_no INTEGER NOT NULL DEFAULT 0);
+INSERT OR IGNORE INTO invoice_sequences(id,last_no) VALUES (1,0);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  username TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'owner',
+  display_name TEXT,
+  expires_at TEXT NOT NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id INTEGER NOT NULL,
+  bill_id INTEGER,
+  movement_type TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  r_qty REAL DEFAULT 0,
+  g_qty REAL DEFAULT 0,
+  note TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+UPDATE users SET role='owner', display_name='Owner' WHERE username='admin';

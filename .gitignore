@@ -1,0 +1,9 @@
+.wrangler/
+.dev.vars
+.env
+.env.*
+node_modules/
+backup-*.sql
+*.log
+.DS_Store
+Thumbs.db

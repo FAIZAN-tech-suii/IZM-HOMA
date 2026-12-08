@@ -1,0 +1,17 @@
+name = "izm-homa-business-tool"
+main = "worker.js"
+compatibility_date = "2026-09-28"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+ADMIN_USER = "admin"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "izm-homa-business-db"
+database_id = "4129dbfa-b876-454a-b332-f43453f6b47c"
+migrations_dir = "migrations"
