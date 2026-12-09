@@ -63,3 +63,31 @@ Back up the production D1 database, then apply `upgrade-v19.sql` once before dep
 3. Apply the v19 migration exactly once: `npx wrangler d1 execute izm-homa-business-db --remote --file=upgrade-v19.sql`
 4. Deploy: `npx wrangler deploy`
 The migration creates the shared `delivery_notes` table and adds `bills.vehicle_no`. Do not run it a second time.
+
+## v22 updates
+- Manage Master > Batches now records Old Stock once per item and date. Saving it adjusts current item inventory by the change and records a stock movement.
+- Batch/slot views include date and Taftoon/Lavash filters and daily totals combining produced quantity with Old Stock.
+- Factory Dispatch Entry filters production slots by date and item type; Stocks Sent Out shows separate Taftoon and Lavash totals for the active date/search filters.
+- Stores now include a Landmark field.
+
+### v22 database update
+Back up the production D1 database first. For an existing database maintained with the versioned upgrade scripts, apply `upgrade-v22.sql` exactly once:
+
+```powershell
+npx wrangler d1 execute izm-homa-business-db --remote --file=upgrade-v22.sql
+```
+
+The script adds `stores.landmark` and creates the per-item/date Old Stock table. Do not run it a second time. Migration `0007_old_stock_and_store_landmark.sql` contains the same update for databases whose Wrangler migration history is being used; do not apply both to the same database.
+
+## v23 billing updates
+- Renamed the generated bill identifier to **Invoice Number** and added a separate optional **Bill No** field for manually entered numbers.
+- The manual Bill No is saved with each bill, included on printed invoices, searchable in bill history, and editable with invoice details.
+
+### v23 database update
+Back up the production D1 database first. For an existing database maintained with the versioned upgrade scripts, apply `upgrade-v23.sql` exactly once:
+
+```powershell
+npx wrangler d1 execute izm-homa-business-db --remote --file=upgrade-v23.sql
+```
+
+`migrations/0008_manual_bill_number.sql` contains the same schema change for databases managed through Wrangler migrations. Use only one migration path for a database.

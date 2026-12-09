@@ -88,6 +88,10 @@ async function routeProtected(request, env, url) {
     if (method === "GET") return listBatches(env);
     if (method === "POST") return ownerOnly(u, () => createBatch(request, env));
   }
+  if (p === "/api/production-old-stock") {
+    if (method === "GET") return ownerOnly(u, () => listProductionOldStock(env));
+    if (method === "PUT") return ownerOnly(u, () => saveProductionOldStock(request, env));
+  }
   m = p.match(/^\/api\/batches\/(\d+)$/);
   if (m) {
     if (method === "PUT") return ownerOnly(u, () => updateBatch(request, env, Number(m[1])));
@@ -309,7 +313,7 @@ async function getNextInvoiceNo(env) {
 }
 
 async function bootstrap(env, u) {
-  const [customers,items,employees,stores,bills,expenses,deliveries,batches,stats,deliveryNotes,factoryDispatches,deliveryTempNote,nextInvoiceNo,selfEmp] = await Promise.all([
+  const [customers,items,employees,stores,bills,expenses,deliveries,batches,stats,deliveryNotes,factoryDispatches,deliveryTempNote,nextInvoiceNo,selfEmp,oldStock] = await Promise.all([
     listCustomersDataForUser(env,u),
     listItemsData(env),
     listEmployeesDataForUser(env, u),
@@ -323,10 +327,11 @@ async function bootstrap(env, u) {
     ["owner","manager","dispatch"].includes(u.role)?listFactoryDispatchesData(env,{limit:100}):Promise.resolve([]),
     getDeliveryTempNoteData(env,u),
     getNextInvoiceNo(env),
-    u.employee_id ? env.DB.prepare("SELECT vehicle_no FROM employees WHERE id=?").bind(u.employee_id).first() : Promise.resolve(null)
+    u.employee_id ? env.DB.prepare("SELECT vehicle_no FROM employees WHERE id=?").bind(u.employee_id).first() : Promise.resolve(null),
+    listProductionOldStockData(env)
   ]);
   return json({ok:true,user:{username:u.username,display_name:u.display_name,role:u.role,employee_id:u.employee_id||null,vehicle_no:selfEmp?.vehicle_no||""},
-    customers,items,employees,stores,bills,expenses,deliveries,batches,stats,deliveryNotes,factoryDispatches,deliveryTempNote,nextInvoiceNo});
+    customers,items,employees,stores,bills,expenses,deliveries,batches,stats,deliveryNotes,factoryDispatches,deliveryTempNote,nextInvoiceNo,oldStock});
 }
 
 async function listStoresDataForUser(env, u) {
@@ -461,20 +466,21 @@ async function createStore(req, env) {
     const batchNo = await nextStoreBatchNo(env, b.city.trim(), b.area.trim());
     const gstNo = String(b.gst_no || await dummyGstForStore(env, b.city, b.area)).trim();
     const codeNo = String(b.code_no || "").trim() || null;
-    const r = await env.DB.prepare(`INSERT INTO stores(city,area,name,margin_pct,batch_no,gst_no,contact_person,phone,email,address,pan_no,company_name,notes,whatsapp_no,pincode,code_no) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`)
-      .bind(b.city.trim(), b.area.trim(), b.name.trim(), Number(b.margin_pct || 0), batchNo, gstNo, b.contact_person || null, b.phone || null, b.email || null, b.address || null, b.pan_no || null, b.company_name || null, b.notes || null, b.whatsapp_no || null, b.pincode || null, codeNo).first();
+    const r = await env.DB.prepare(`INSERT INTO stores(city,area,name,margin_pct,batch_no,gst_no,contact_person,phone,email,address,pan_no,company_name,notes,whatsapp_no,pincode,code_no,landmark) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`)
+      .bind(b.city.trim(), b.area.trim(), b.name.trim(), Number(b.margin_pct || 0), batchNo, gstNo, b.contact_person || null, b.phone || null, b.email || null, b.address || null, b.pan_no || null, b.company_name || null, b.notes || null, b.whatsapp_no || null, b.pincode || null, codeNo, b.landmark || null).first();
     await saveMargins(env, "store_item_margins", "store_id", r.id, b.item_margins);
     return json({ ok: true, store: (await listStoresData(env)).find(x => x.id === r.id) });
   } catch (e) { return json({ error: "A store with the same city, area and name already exists." }, 409); }
 }
 async function updateStore(req, env, id) {
   const b = await req.json();
-  const old = await env.DB.prepare("SELECT city,area,batch_no,gst_no,whatsapp_no,pincode,code_no FROM stores WHERE id=?").bind(id).first();
+  const old = await env.DB.prepare("SELECT city,area,batch_no,gst_no,whatsapp_no,pincode,code_no,landmark FROM stores WHERE id=?").bind(id).first();
   const batchNo = old && old.city === b.city && old.area === b.area && old.batch_no ? old.batch_no : await nextStoreBatchNo(env, b.city, b.area, id);
   const gstNo = String(b.gst_no || old?.gst_no || await dummyGstForStore(env, b.city, b.area)).trim();
   const codeNo = String(b.code_no !== undefined ? b.code_no : (old?.code_no || ('S' + String(id).padStart(4, '0')))).trim() || null;
-  const r = await env.DB.prepare(`UPDATE stores SET city=?,area=?,name=?,margin_pct=?,batch_no=?,gst_no=?,contact_person=?,phone=?,email=?,address=?,pan_no=?,company_name=?,notes=?,whatsapp_no=?,pincode=?,code_no=? WHERE id=? RETURNING *`)
-    .bind(b.city, b.area, b.name, Number(b.margin_pct || 0), batchNo, gstNo, b.contact_person || null, b.phone || null, b.email || null, b.address || null, b.pan_no || null, b.company_name || null, b.notes || null, b.whatsapp_no || null, b.pincode || null, codeNo, id).first();
+  const landmark = b.landmark !== undefined ? (String(b.landmark || "").trim() || null) : old?.landmark || null;
+  const r = await env.DB.prepare(`UPDATE stores SET city=?,area=?,name=?,margin_pct=?,batch_no=?,gst_no=?,contact_person=?,phone=?,email=?,address=?,pan_no=?,company_name=?,notes=?,whatsapp_no=?,pincode=?,code_no=?,landmark=? WHERE id=? RETURNING *`)
+    .bind(b.city, b.area, b.name, Number(b.margin_pct || 0), batchNo, gstNo, b.contact_person || null, b.phone || null, b.email || null, b.address || null, b.pan_no || null, b.company_name || null, b.notes || null, b.whatsapp_no || null, b.pincode || null, codeNo, landmark, id).first();
   if (r) await saveMargins(env, "store_item_margins", "store_id", id, b.item_margins);
   return r ? json({ ok: true, store: (await listStoresData(env)).find(x => x.id === id) }) : json({ error: "Store not found" }, 404);
 }
@@ -524,6 +530,33 @@ async function listBatchesData(env) {
   return (await env.DB.prepare("SELECT b.*,i.name item_name,i.unit FROM batches b LEFT JOIN items i ON i.id=b.item_id ORDER BY b.produced_on DESC,b.id DESC").all()).results;
 }
 async function listBatches(env) { return json({ ok: true, batches: await listBatchesData(env) }); }
+async function listProductionOldStockData(env) {
+  return (await env.DB.prepare("SELECT p.*,i.name item_name,i.unit FROM production_old_stock p JOIN items i ON i.id=p.item_id ORDER BY p.stock_date DESC,i.name").all()).results;
+}
+async function listProductionOldStock(env) { return json({ ok: true, oldStock: await listProductionOldStockData(env) }); }
+async function saveProductionOldStock(req, env) {
+  const b = await req.json();
+  const itemId = Number(b.item_id), stockDate = String(b.stock_date || "").trim(), quantity = Number(b.quantity);
+  if (!Number.isInteger(itemId) || itemId < 1) return json({ error: "Select a valid item" }, 400);
+  const parsedDate = new Date(stockDate + "T00:00:00.000Z");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(stockDate) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== stockDate) return json({ error: "Enter a valid stock date" }, 400);
+  if (!Number.isFinite(quantity) || quantity < 0) return json({ error: "Old Stock must be zero or greater" }, 400);
+  const item = await env.DB.prepare("SELECT id,name,stock_qty FROM items WHERE id=? AND active=1").bind(itemId).first();
+  if (!item) return json({ error: "Active item not found" }, 404);
+  const old = await env.DB.prepare("SELECT quantity FROM production_old_stock WHERE item_id=? AND stock_date=?").bind(itemId, stockDate).first();
+  const delta = quantity - Number(old?.quantity || 0);
+  const currentStock = Number(item.stock_qty || 0);
+  const appliedDelta = delta < 0 ? -Math.min(currentStock, Math.abs(delta)) : delta;
+  const statements = [
+    env.DB.prepare("INSERT INTO production_old_stock(item_id,stock_date,quantity) VALUES(?,?,?) ON CONFLICT(item_id,stock_date) DO UPDATE SET quantity=excluded.quantity,updated_at=CURRENT_TIMESTAMP").bind(itemId, stockDate, quantity)
+  ];
+  if (appliedDelta !== 0) {
+    statements.push(env.DB.prepare("UPDATE items SET stock_qty=MAX(0,stock_qty+?) WHERE id=?").bind(appliedDelta, itemId));
+    statements.push(env.DB.prepare("INSERT INTO stock_movements(item_id,movement_type,quantity,r_qty,g_qty,note) VALUES(?,?,?,?,?,?)").bind(itemId, "OLD_STOCK", appliedDelta, 0, 0, `Old stock dated ${stockDate}`));
+  }
+  await env.DB.batch(statements);
+  return json({ ok: true, oldStock: { item_id: itemId, stock_date: stockDate, quantity }, item_stock_qty: Math.max(0, currentStock + appliedDelta) });
+}
 async function createBatch(req, env) {
   const b = await req.json(); if (!b.item_id) return json({ error: "Item is required" }, 400);
   const produced = b.produced_on || new Date().toISOString().slice(0, 10), dateCode = produced.replaceAll("-", "");
@@ -768,16 +801,17 @@ async function updateBillDetails(req,env,id,user){
   if(!old)return json({error:"Invoice not found"},404);
   if(old.status==="Cancelled")return json({error:"Cancelled invoices cannot be edited"},409);
   const invoiceNo=b.invoice_no!==undefined?String(b.invoice_no||"").trim():old.invoice_no;
-  if(!invoiceNo)return json({error:"Bill No. is required"},400);
+  if(!invoiceNo)return json({error:"Invoice Number is required"},400);
   if(invoiceNo!==old.invoice_no){
     const clash=await env.DB.prepare("SELECT 1 FROM bills WHERE invoice_no=? AND id<>? LIMIT 1").bind(invoiceNo,id).first();
-    if(clash)return json({error:`Bill No. '${invoiceNo}' already exists`},409);
+    if(clash)return json({error:`Invoice Number '${invoiceNo}' already exists`},409);
   }
+  const billNo=b.bill_no!==undefined?(String(b.bill_no||"").trim()||null):old.bill_no;
   const invoiceDate=String(b.invoice_date||old.invoice_date).slice(0,10);
   const deliveryId=b.delivery_employee_id===null||b.delivery_employee_id===""?null:Number(b.delivery_employee_id)||null;
   const landmark=b.landmark!==undefined?(String(b.landmark||"").trim()||null):old.landmark;
-  await env.DB.prepare("UPDATE bills SET invoice_no=?,invoice_date=?,order_type=?,delivery_employee_id=?,reference_no=?,note=?,invoice_notes=?,kilometer_reading=?,vehicle_no=?,landmark=?,bill_by=?,edited_at=CURRENT_TIMESTAMP,edited_by=? WHERE id=?")
-    .bind(invoiceNo,invoiceDate,b.order_type||old.order_type,deliveryId,b.reference_no??old.reference_no,b.note??old.note,b.invoice_notes??old.invoice_notes,b.kilometer_reading===""?null:(b.kilometer_reading===undefined?old.kilometer_reading:Number(b.kilometer_reading)),b.vehicle_no??old.vehicle_no,landmark,b.bill_by||old.bill_by||"Owner", user?.display_name||user?.username||"Owner/Manager", id).run();
+  await env.DB.prepare("UPDATE bills SET invoice_no=?,bill_no=?,invoice_date=?,order_type=?,delivery_employee_id=?,reference_no=?,note=?,invoice_notes=?,kilometer_reading=?,vehicle_no=?,landmark=?,bill_by=?,edited_at=CURRENT_TIMESTAMP,edited_by=? WHERE id=?")
+    .bind(invoiceNo,billNo,invoiceDate,b.order_type||old.order_type,deliveryId,b.reference_no??old.reference_no,b.note??old.note,b.invoice_notes??old.invoice_notes,b.kilometer_reading===""?null:(b.kilometer_reading===undefined?old.kilometer_reading:Number(b.kilometer_reading)),b.vehicle_no??old.vehicle_no,landmark,b.bill_by||old.bill_by||"Owner", user?.display_name||user?.username||"Owner/Manager", id).run();
   if(deliveryId){
     const existing=await env.DB.prepare("SELECT id FROM deliveries WHERE bill_id=? ORDER BY id DESC LIMIT 1").bind(id).first();
     if(existing)await env.DB.prepare("UPDATE deliveries SET employee_id=?,delivery_date=? WHERE id=?").bind(deliveryId,invoiceDate,existing.id).run();
@@ -904,7 +938,7 @@ async function createBill(req, env, user) {
   const requestedNo=String(b.invoice_no||"").trim();
   if(b.custom_invoice_no && requestedNo){
     const clash=await env.DB.prepare("SELECT 1 FROM bills WHERE invoice_no=? LIMIT 1").bind(requestedNo).first();
-    if(clash) return json({error:`Bill No. '${requestedNo}' already exists. Please enter a unique Bill No.`},409);
+    if(clash) return json({error:`Invoice Number '${requestedNo}' already exists. Please enter a unique Invoice Number.`},409);
     invoiceNo=requestedNo;
   } else {
     while(true){
@@ -916,13 +950,14 @@ async function createBill(req, env, user) {
     }
   }
   const landmark=String(b.landmark||"").trim()||null;
+  const billNo=String(b.bill_no||"").trim()||null;
 
   const bill = await env.DB.prepare(`INSERT INTO bills(
-    invoice_no,customer_id,invoice_date,payment_date,amount,status,customer_type,gst_no,order_type,delivery_employee_id,
+    invoice_no,bill_no,customer_id,invoice_date,payment_date,amount,status,customer_type,gst_no,order_type,delivery_employee_id,
     reference_no,note,invoice_notes,kilometer_reading,vehicle_no,landmark,gross_amount,discount_pct,discount_amount,taxable_amount,cgst_pct,cgst_amount,
     sgst_pct,sgst_amount,grand_total,payment_mode,paid_amount,balance_amount,created_by,bill_by
-  ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).bind(
-    invoiceNo,b.customer_id||null,b.invoice_date||today(),b.payment_date||b.invoice_date||today(),grand,paymentStatus,null,b.gst_no||null,
+  ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING *`).bind(
+    invoiceNo,billNo,b.customer_id||null,b.invoice_date||today(),b.payment_date||b.invoice_date||today(),grand,paymentStatus,null,b.gst_no||null,
     b.order_type||"Delivery",b.delivery_employee_id||null,b.reference_no||null,b.note||null,b.invoice_notes||null,(b.kilometer_reading!==undefined&&b.kilometer_reading!==null&&String(b.kilometer_reading)!==""?Number(b.kilometer_reading):null),b.vehicle_no||null,landmark,
     gross,discountPct,discountAmount,taxable,0,cgst,0,sgst,grand,paymentMode||null,paymentStatus==="Paid"?grand:0,paymentStatus==="Paid"?0:grand,(user.role==="owner"?user.username:(user.display_name||user.username)),String(b.bill_by||"Owner")
   ).first();
