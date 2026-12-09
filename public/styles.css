@@ -1307,3 +1307,50 @@ tr.deactivated-store-row td {
   .motivation-pop-box.pos-bl { bottom: 16px; left: 10px; }
   .motivation-pop-box.pos-br { bottom: 16px; right: 10px; }
 }
+
+/* Built by JZD Technologies footer on every page */
+main {
+  display: flex;
+  flex-direction: column;
+}
+main > .content {
+  flex: 1 0 auto;
+  width: 100%;
+}
+.app-footer {
+  margin: 18px 30px 20px;
+  padding: 13px 16px;
+  border-top: 1px solid #d4e8e6;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5a7470;
+}
+.login-footer {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid #e7efed;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5a7470;
+}
+.app-footer a,
+.login-footer a {
+  color: #0b4d4a;
+  font-weight: 800;
+  text-decoration: none;
+  border-bottom: 1.5px solid #c5a86a;
+  padding-bottom: 1px;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.app-footer a:hover,
+.login-footer a:hover {
+  color: #009688;
+  border-bottom-color: #009688;
+}
+@media(max-width:700px){
+  .app-footer {
+    margin: 14px 12px 18px;
+    padding: 11px 10px;
+  }
+}
