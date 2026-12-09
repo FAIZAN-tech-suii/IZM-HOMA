@@ -33,19 +33,87 @@ function productionTotalsForDate(date=""){
   return totals;
 }
 function toast(t){const x=$("#toast");x.textContent=t;x.classList.add("show");setTimeout(()=>x.classList.remove("show"),2200);}
-let __changeAlertTimer=null;
+let __changeAlertTimer=null, __celebrationTimer=null;
 function loadSessionAlerts(){try{const raw=sessionStorage.getItem("izm-homa-change-alerts");return raw?JSON.parse(raw):[];}catch{return [];}}
 function saveSessionAlerts(list){try{sessionStorage.setItem("izm-homa-change-alerts",JSON.stringify(list.slice(0,5)));}catch{}}
+function pickCelebrationHypes(){
+  const pool=[
+    {text:"LETS GOOOO! 🚀",theme:"gold"},
+    {text:"YAY!! 🎉",theme:"teal"},
+    {text:"WOW!!! ✨",theme:"pink"},
+    {text:"CRUSHING IT! 🔥",theme:"orange"},
+    {text:"BOOM! DONE! 💥",theme:"purple"},
+    {text:"UNSTOPPABLE! ⭐",theme:"emerald"},
+    {text:"GREAT JOB! 🏆",theme:"blue"}
+  ];
+  const shuffled=[...pool].sort(()=>Math.random()-0.5);
+  return shuffled.slice(0,4);
+}
+function triggerCelebration(){
+  const layer=$("#celebrationLayer");
+  if(!layer) return;
+  layer.innerHTML="";
+  clearTimeout(__celebrationTimer);
+
+  const colors=["#ff1744","#ffea00","#00e676","#00b0ff","#ff9100","#d500f9","#ffffff"];
+  const emojis=["🎉","🎊","✨","🚀","🔥","⭐","🥳"];
+  const frag=document.createDocumentFragment();
+
+  for(let i=0;i<42;i++){
+    const el=document.createElement("span");
+    const isEmoji=i%4===0;
+    el.className=isEmoji?"confetti-piece confetti-emoji":"confetti-piece";
+    if(isEmoji){
+      el.textContent=emojis[i%emojis.length];
+    } else {
+      el.style.backgroundColor=colors[i%colors.length];
+      el.style.width=(7+Math.random()*7)+"px";
+      el.style.height=(10+Math.random()*9)+"px";
+    }
+    const mode=i%3;
+    if(mode===0){
+      el.style.left=(Math.random()*96)+"vw";
+      el.style.top="-20px";
+      el.style.animationName="confettiFall";
+    } else if(mode===1){
+      el.style.left="-10px";
+      el.style.top=(15+Math.random()*60)+"vh";
+      el.style.animationName="confettiBurstLeft";
+    } else {
+      el.style.right="-10px";
+      el.style.top=(15+Math.random()*60)+"vh";
+      el.style.animationName="confettiBurstRight";
+    }
+    el.style.animationDelay=(Math.random()*0.45).toFixed(2)+"s";
+    el.style.animationDuration=(2.1+Math.random()*1.4).toFixed(2)+"s";
+    frag.appendChild(el);
+  }
+
+  const slots=["pos-tl","pos-tr","pos-bl","pos-br"];
+  const hypes=pickCelebrationHypes();
+  hypes.forEach((h,idx)=>{
+    const box=document.createElement("div");
+    box.className=`motivation-pop-box ${slots[idx]} theme-${h.theme}`;
+    box.style.animationDelay=(idx*0.12)+"s";
+    box.textContent=h.text;
+    frag.appendChild(box);
+  });
+
+  layer.appendChild(frag);
+  __celebrationTimer=setTimeout(()=>{if(layer)layer.innerHTML="";},3900);
+}
 function showChangeAlert(title,detail){
   const by=state.user?.display_name||state.user?.username||"User";
   const time=new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:true});
-  const entry={title:String(title||"CHANGE RECORDED").toUpperCase(),detail:String(detail||"Action completed successfully."),by,time,ts:Date.now()};
+  const hypeBanner=["🎉 LETS GOOOO!","✨ YAY! WOW!!!","🔥 CRUSHING IT!","🚀 GREAT JOB!"][Math.floor(Math.random()*4)];
+  const entry={title:String(title||"CHANGE RECORDED").toUpperCase(),detail:String(detail||"Action completed successfully."),hype:hypeBanner,by,time,ts:Date.now()};
   const list=[entry,...loadSessionAlerts()].slice(0,5);
   saveSessionAlerts(list);
   state.lastChangeAlert=entry;
+  triggerCelebration();
   const box=$("#bigChangeAlert");
   if(box){
-    box.innerHTML=`<div class="big-red-alert-inner"><span class="big-red-alert-icon" aria-hidden="true">🚨</span><div class="big-red-alert-body"><strong>${esc(entry.title)}</strong><p>${esc(entry.detail)}</p><small>Done by <b>${esc(entry.by)}</b> at ${esc(entry.time)}</small></div><button type="button" class="big-red-alert-close" id="closeBigRedAlert" aria-label="Dismiss alert">✕</button></div>`;
+    box.innerHTML=`<div class="big-red-alert-inner"><span class="big-red-alert-icon" aria-hidden="true">🚨</span><div class="big-red-alert-body"><div class="big-red-alert-toprow"><strong>${esc(entry.title)}</strong><span class="alert-hype-badge">${esc(entry.hype)}</span></div><p>${esc(entry.detail)}</p><small>Done by <b>${esc(entry.by)}</b> at ${esc(entry.time)}</small></div><button type="button" class="big-red-alert-close" id="closeBigRedAlert" aria-label="Dismiss alert">✕</button></div>`;
     box.classList.remove("hidden");
     box.classList.add("show");
     $("#closeBigRedAlert")?.addEventListener("click",()=>{box.classList.remove("show");box.classList.add("hidden");clearTimeout(__changeAlertTimer);});
@@ -60,6 +128,8 @@ function clearDashboardAlerts(){
   state.lastChangeAlert=null;
   const box=$("#bigChangeAlert");
   if(box){box.classList.remove("show");box.classList.add("hidden");}
+  const layer=$("#celebrationLayer");
+  if(layer) layer.innerHTML="";
   const dashHost=$("#dashboardChangeAlertHost");
   if(dashHost) dashHost.innerHTML="";
 }
@@ -68,7 +138,7 @@ function renderDashboardChangeAlert(){
   if(!alerts.length) return "";
   const latest=alerts[0];
   const others=alerts.slice(1,4);
-  return `<div class="dashboard-red-alert-box" role="alert"><div class="dashboard-red-alert-head"><div class="dashboard-red-alert-title"><span aria-hidden="true">🚨</span><div><strong>TOOL CHANGE ALERT — ${esc(latest.title)}</strong><p>${esc(latest.detail)}</p><small>Updated by <b>${esc(latest.by)}</b> at ${esc(latest.time)}</small></div></div><button type="button" class="dashboard-red-alert-dismiss" id="dismissDashboardAlert">✕ Dismiss</button></div>${others.length?`<div class="dashboard-red-alert-recent">${others.map(a=>`<span>• <b>${esc(a.title)}:</b> ${esc(a.detail)} <small>(${esc(a.time)})</small></span>`).join("")}</div>`:""}</div>`;
+  return `<div class="dashboard-red-alert-box" role="alert"><div class="dashboard-red-alert-head"><div class="dashboard-red-alert-title"><span aria-hidden="true">🚨</span><div><div class="big-red-alert-toprow"><strong>TOOL CHANGE ALERT — ${esc(latest.title)}</strong>${latest.hype?`<span class="alert-hype-badge">${esc(latest.hype)}</span>`:""}</div><p>${esc(latest.detail)}</p><small>Updated by <b>${esc(latest.by)}</b> at ${esc(latest.time)}</small></div></div><button type="button" class="dashboard-red-alert-dismiss" id="dismissDashboardAlert">✕ Dismiss</button></div>${others.length?`<div class="dashboard-red-alert-recent">${others.map(a=>`<span>• <b>${esc(a.title)}:</b> ${esc(a.detail)} <small>(${esc(a.time)})</small></span>`).join("")}</div>`:""}</div>`;
 }
 async function api(path,opts={}){
   const r=await fetch(path,{credentials:"same-origin",headers:{"content-type":"application/json",...(opts.headers||{})},...opts});

@@ -1199,3 +1199,111 @@ tr.deactivated-store-row td {
     align-self: flex-end;
   }
 }
+
+/* Celebration Confetti + Motivational Pop Boxes */
+.big-red-alert-toprow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.big-red-alert-toprow strong {
+  margin-bottom: 0 !important;
+}
+.alert-hype-badge {
+  display: inline-block;
+  background: linear-gradient(135deg, #ffe066 0%, #ffb703 100%);
+  color: #4a1c00;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid #fff3bf;
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.celebration-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9998;
+  overflow: hidden;
+}
+.confetti-piece {
+  position: fixed;
+  border-radius: 2px;
+  opacity: 0.95;
+  will-change: transform, opacity;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: forwards;
+}
+.confetti-emoji {
+  font-size: 20px;
+  line-height: 1;
+  background: transparent !important;
+}
+@keyframes confettiFall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translate3d(35px, 105vh, 0) rotate(540deg) scale(0.9); opacity: 0; }
+}
+@keyframes confettiBurstLeft {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7); opacity: 1; }
+  40% { transform: translate3d(38vw, -18vh, 0) rotate(260deg) scale(1.1); opacity: 1; }
+  100% { transform: translate3d(55vw, 70vh, 0) rotate(620deg) scale(0.85); opacity: 0; }
+}
+@keyframes confettiBurstRight {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7); opacity: 1; }
+  40% { transform: translate3d(-38vw, -18vh, 0) rotate(-260deg) scale(1.1); opacity: 1; }
+  100% { transform: translate3d(-55vw, 70vh, 0) rotate(-620deg) scale(0.85); opacity: 0; }
+}
+
+.motivation-pop-box {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  padding: 11px 18px;
+  border-radius: 14px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  border: 2.5px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  animation: motivationPop 3.5s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+}
+.motivation-pop-box.pos-tl { top: 86px; left: 22px; }
+.motivation-pop-box.pos-tr { top: 86px; right: 22px; }
+.motivation-pop-box.pos-bl { bottom: 26px; left: 22px; }
+.motivation-pop-box.pos-br { bottom: 26px; right: 22px; }
+
+.motivation-pop-box.theme-gold { background: linear-gradient(135deg, #f59f00, #ffd43b); color: #3d2200; }
+.motivation-pop-box.theme-teal { background: linear-gradient(135deg, #00897b, #26c6da); }
+.motivation-pop-box.theme-pink { background: linear-gradient(135deg, #d81b60, #ff4081); }
+.motivation-pop-box.theme-orange { background: linear-gradient(135deg, #e65100, #ff9100); }
+.motivation-pop-box.theme-purple { background: linear-gradient(135deg, #6a1b9a, #ab47bc); }
+.motivation-pop-box.theme-emerald { background: linear-gradient(135deg, #2e7d32, #66bb6a); }
+.motivation-pop-box.theme-blue { background: linear-gradient(135deg, #1565c0, #42a5f5); }
+
+@keyframes motivationPop {
+  0% { opacity: 0; transform: scale(0.45) translateY(18px) rotate(-6deg); }
+  14% { opacity: 1; transform: scale(1.08) translateY(0) rotate(2deg); }
+  24% { transform: scale(1) translateY(0) rotate(-1deg); }
+  75% { opacity: 1; transform: scale(1.03) translateY(-10px) rotate(1deg); }
+  100% { opacity: 0; transform: scale(0.85) translateY(-28px) rotate(0deg); }
+}
+
+@media(max-width:700px){
+  .motivation-pop-box {
+    font-size: 13px;
+    padding: 8px 13px;
+    border-radius: 11px;
+  }
+  .motivation-pop-box.pos-tl { top: 108px; left: 10px; }
+  .motivation-pop-box.pos-tr { top: 108px; right: 10px; }
+  .motivation-pop-box.pos-bl { bottom: 16px; left: 10px; }
+  .motivation-pop-box.pos-br { bottom: 16px; right: 10px; }
+}
