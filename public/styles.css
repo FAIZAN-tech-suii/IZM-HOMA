@@ -177,9 +177,10 @@ nav button.active span{color:var(--izm-deep)}
 .calculator-keys button{border:1px solid #dbe8e5;border-radius:8px;background:#f7fbfa;color:var(--izm-deep,#0B4D4A);padding:11px 5px;font-size:15px;font-weight:700;cursor:pointer}
 .calculator-keys button.calc-op{background:#f8edc9;border-color:#ead9a0}
 .calculator-keys button.calc-equals{background:var(--izm-deep,#0B4D4A);border-color:var(--izm-deep,#0B4D4A);color:white}
-.notes-card{background:#fff8c9;border-color:#eddf8c;box-shadow:0 8px 20px #76641b12}
-.notes-card .utility-card-head h3{color:#65551b}
-.notes-card textarea{box-sizing:border-box;width:100%;resize:vertical;min-height:140px;border:1px solid #e8d98a;border-radius:9px;padding:12px;background:#fffbe0;color:#4b421d;font:inherit;line-height:1.5}
+.notes-card{background:#eef7f4;border-color:#cfe3dc;box-shadow:0 8px 20px #0b4d4a0d}
+.notes-card .utility-card-head h3{color:#315b54}
+.notes-card textarea{box-sizing:border-box;width:100%;resize:vertical;min-height:140px;border:1px solid #d5e5e0;border-radius:9px;padding:12px;background:#fbfdfc;color:#344b47;font:inherit;line-height:1.5}
+.notes-card .notes-save-line{color:#536b66}
 .notes-save-line{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px;font-size:11px;color:#6d6127}
 @media(max-width:700px){.delivery-tools-area{grid-template-columns:1fr}.delivery-quick-tools{width:100%}.delivery-tool-btn{flex:1;justify-content:center}.calculator-keys button{padding:12px 5px}}
 
@@ -809,6 +810,14 @@ tr.deactivated-store-row td {
   font-size: 11px;
 }
 
+.delivery-notes-page {
+  max-width: 1000px;
+}
+.delivery-notes-page .delivery-permanent-notes-zone {
+  margin-top: 0;
+  padding: 20px;
+}
+
 /* Phone Compatibility & Responsive Polish */
 @media(max-width:768px){
   .bill-table th:last-child, .bill-table td:last-child {
@@ -967,9 +976,9 @@ tr.deactivated-store-row td {
   margin-top: 2px;
   font-size: 11px;
   font-weight: 700;
-  color: #8a5a00;
-  background: #fff2b3;
-  border: 1px solid #ebd070;
+  color: #536b66;
+  background: #e2efeb;
+  border: 1px solid #c8ded7;
   padding: 2px 7px;
   border-radius: 5px;
 }

@@ -327,10 +327,10 @@ async function bootstrap(env, u) {
     ["owner","manager","dispatch"].includes(u.role)?listFactoryDispatchesData(env,{limit:100}):Promise.resolve([]),
     getDeliveryTempNoteData(env,u),
     getNextInvoiceNo(env),
-    u.employee_id ? env.DB.prepare("SELECT vehicle_no FROM employees WHERE id=?").bind(u.employee_id).first() : Promise.resolve(null),
+    u.employee_id ? env.DB.prepare("SELECT vehicle_no,assigned_areas FROM employees WHERE id=?").bind(u.employee_id).first() : Promise.resolve(null),
     listProductionOldStockData(env)
   ]);
-  return json({ok:true,user:{username:u.username,display_name:u.display_name,role:u.role,employee_id:u.employee_id||null,vehicle_no:selfEmp?.vehicle_no||""},
+  return json({ok:true,user:{username:u.username,display_name:u.display_name,role:u.role,employee_id:u.employee_id||null,vehicle_no:selfEmp?.vehicle_no||"",assigned_areas:selfEmp?.assigned_areas||""},
     customers,items,employees,stores,bills,expenses,deliveries,batches,stats,deliveryNotes,factoryDispatches,deliveryTempNote,nextInvoiceNo,oldStock});
 }
 
@@ -341,12 +341,7 @@ async function listStoresDataForUser(env, u) {
   const e = await env.DB.prepare("SELECT assigned_areas FROM employees WHERE id=?").bind(u.employee_id).first();
   const rawCodes = String(e?.assigned_areas || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
   if (!rawCodes.length) return a;
-  return a.filter(s => {
-    const b = String(s.batch_no || "").toLowerCase();
-    const area = String(s.area || "").toLowerCase();
-    const city = String(s.city || "").toLowerCase();
-    return rawCodes.some(c => b.startsWith(c) || area.includes(c) || c.includes(area) || city.includes(c));
-  });
+  return a.filter(s => storeAuthorizedForDelivery(s,rawCodes));
 }
 
 async function listCustomersData(env) {
@@ -423,6 +418,21 @@ function areaBatchCode(city, area) {
   const cityCode = c.includes("chennai") ? "CHN" : c.includes("goa") ? "GOA" : c.includes("mysore") ? "MYS" : c.includes("mumbai") ? "MUM" : isBengaluru ? "BLR" : (String(city || "CITY").replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 3) || "OTH");
   return cityCode;
 }
+function storeMatchesDeliveryArea(store, code) {
+  const normalized=String(code||"").trim().toUpperCase();
+  if(normalized==="LUL")return /bengaluru|bangalore/i.test(String(store.city||""))&&/lulu/i.test(String(store.name||""));
+  return Boolean(normalized)&&String(store.batch_no||"").toUpperCase().startsWith(normalized);
+}
+function storeAuthorizedForDelivery(store, codes) {
+  return codes.some(code=>{
+    if(storeMatchesDeliveryArea(store,code))return true;
+    const batch=String(store.batch_no||"").toLowerCase();
+    const area=String(store.area||"").toLowerCase();
+    const city=String(store.city||"").toLowerCase();
+    const normalized=String(code||"").toLowerCase();
+    return batch.startsWith(normalized)||area.includes(normalized)||(Boolean(area)&&normalized.includes(area))||city.includes(normalized);
+  });
+}
 async function nextBatchNoForArea(env, city, area, excludeStoreId = null, excludeCustomerId = null) {
   const code = areaBatchCode(city, area);
   const stores = (await env.DB.prepare("SELECT batch_no FROM stores WHERE active=1 AND (? IS NULL OR id<>?)").bind(excludeStoreId, excludeStoreId).all()).results;
@@ -442,14 +452,7 @@ async function listStores(env, u) {
   if (u.role === "delivery") {
     const emp = await env.DB.prepare("SELECT assigned_areas FROM employees WHERE id=?").bind(u.employee_id).first();
     const rawCodes = String(emp?.assigned_areas || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
-    if (rawCodes.length) {
-      stores = stores.filter(s => {
-        const b = String(s.batch_no || "").toLowerCase();
-        const area = String(s.area || "").toLowerCase();
-        const city = String(s.city || "").toLowerCase();
-        return rawCodes.some(c => b.startsWith(c) || area.includes(c) || c.includes(area) || city.includes(c));
-      });
-    }
+    if (rawCodes.length) stores = stores.filter(s => storeAuthorizedForDelivery(s,rawCodes));
   }
   return json({ ok: true, stores });
 }
@@ -874,7 +877,18 @@ async function createBill(req, env, user) {
   if (saleType === "supermarket") {
     store = await env.DB.prepare("SELECT * FROM stores WHERE (id=? OR batch_no=?) AND active=1").bind(Number(b.store_id) || 0, String(b.batch_no || "")).first();
     if (!store) return json({ error: "Select a valid batch number for a supermarket bill" }, 400);
-    if (user.role === "delivery") { const emp = await env.DB.prepare("SELECT assigned_areas FROM employees WHERE id=?").bind(user.employee_id).first(); const codes = String(emp?.assigned_areas || "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean); if (!codes.some(c => String(store.batch_no || "").startsWith(c))) return json({ error: "This batch is outside your assigned localities" }, 403); }
+    if (user.role === "delivery") {
+      const emp = await env.DB.prepare("SELECT assigned_areas FROM employees WHERE id=?").bind(user.employee_id).first();
+      const codes = String(emp?.assigned_areas || "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
+      const selectedArea=String(b.billing_area||"").trim().toUpperCase();
+      if(!selectedArea)return json({error:"Select a billing area"},400);
+      if(selectedArea==="__OTHERS__"){
+        const assignedToArea=codes.some(code=>storeMatchesDeliveryArea(store,code));
+        if(!storeAuthorizedForDelivery(store,codes)||assignedToArea)return json({error:"Select a store from the chosen delivery area"},403);
+      }else if(!codes.includes(selectedArea)||!storeMatchesDeliveryArea(store,selectedArea)){
+        return json({error:"Selected store does not belong to the chosen delivery area"},403);
+      }
+    }
   } else {
     if (!b.customer_id) return json({ error: "Select the direct customer" }, 400);
   }
