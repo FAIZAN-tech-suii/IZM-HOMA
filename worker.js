@@ -41,6 +41,29 @@ async function routeProtected(request, env, url) {
   const method = request.method;
 
   if (p === "/api/bootstrap" && method === "GET") return bootstrap(env, u);
+  if (p === "/api/attendance/my" && method === "GET") {
+    if (u.role !== "delivery") return json({ error: "Delivery staff access required" }, 403);
+    return getMyAttendance(env, u);
+  }
+  if (p === "/api/attendance/check-in" && method === "POST") {
+    if (u.role !== "delivery") return json({ error: "Delivery staff access required" }, 403);
+    return createAttendanceCheckIn(request, env, u);
+  }
+  if (p === "/api/attendance/check-out" && method === "POST") {
+    if (u.role !== "delivery") return json({ error: "Delivery staff access required" }, 403);
+    return createAttendanceCheckOut(env, u);
+  }
+  if (p === "/api/attendance/leaves" && method === "POST") {
+    if (u.role !== "delivery") return json({ error: "Delivery staff access required" }, 403);
+    return createAttendanceLeave(request, env, u);
+  }
+  if (p === "/api/attendance/admin" && method === "GET") {
+    return ownerOnly(u, () => getAttendanceAdminData(env, url));
+  }
+  const attendanceLeaveMatch = p.match(/^\/api\/attendance\/leaves\/(\d+)$/);
+  if (attendanceLeaveMatch && method === "PUT") {
+    return ownerOnly(u, () => reviewAttendanceLeave(request, env, u, Number(attendanceLeaveMatch[1])));
+  }
   if (p === "/api/delivery-notes" && method === "GET") return getDeliveryNotes(env, u);
   if (p === "/api/delivery-notes" && method === "PUT") return saveDeliveryNotes(request, env, u);
   if (p === "/api/delivery-temp-note" && method === "GET") return getDeliveryTempNote(env,u);
@@ -60,6 +83,11 @@ async function routeProtected(request, env, url) {
   if (p === "/api/stores") {
     if (method === "GET") return listStores(env, u);
     if (method === "POST") return ownerOnly(u, () => createStore(request, env));
+  }
+  m = p.match(/^\/api\/stores\/(\d+)\/delivery-edit$/);
+  if (m && method === "PUT") {
+    if (u.role !== "delivery") return json({ error: "Delivery staff access required" }, 403);
+    return updateStoreForDelivery(request, env, Number(m[1]), u);
   }
   m = p.match(/^\/api\/stores\/(\d+)$/);
   if (m) {
@@ -487,6 +515,28 @@ async function updateStore(req, env, id) {
   if (r) await saveMargins(env, "store_item_margins", "store_id", id, b.item_margins);
   return r ? json({ ok: true, store: (await listStoresData(env)).find(x => x.id === id) }) : json({ error: "Store not found" }, 404);
 }
+async function updateStoreForDelivery(req, env, id, user) {
+  const b = await req.json();
+  const store = await env.DB.prepare("SELECT * FROM stores WHERE id=? AND active=1").bind(id).first();
+  if (!store) return json({ error: "Active supermarket not found" }, 404);
+  const emp = await env.DB.prepare("SELECT assigned_areas FROM employees WHERE id=?").bind(user.employee_id).first();
+  const codes = String(emp?.assigned_areas || "").split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
+  if (!codes.length || !storeAuthorizedForDelivery(store, codes)) return json({ error: "This supermarket is not assigned to your route" }, 403);
+  const fields = ["name","company_name","contact_person","phone","whatsapp_no","email","pincode","gst_no","landmark","notes"];
+  const values = {};
+  for (const field of fields) {
+    const value = String(b[field] || "").trim();
+    if (value.length > 500) return json({ error: `${field} cannot exceed 500 characters` }, 400);
+    values[field] = value || null;
+  }
+  if (!values.name) return json({ error: "Supermarket name is required" }, 400);
+  const updatedStore = { ...store, name: values.name };
+  if (!storeAuthorizedForDelivery(updatedStore, codes)) return json({ error: "The updated supermarket name would remove it from your assigned route" }, 403);
+  const updated = await env.DB.prepare(`UPDATE stores SET name=?,company_name=?,contact_person=?,phone=?,whatsapp_no=?,email=?,pincode=?,gst_no=?,landmark=?,notes=? WHERE id=? AND active=1 RETURNING *`)
+    .bind(values.name,values.company_name,values.contact_person,values.phone,values.whatsapp_no,values.email,values.pincode,values.gst_no,values.landmark,values.notes,id).first();
+  if (updated) await saveMargins(env,"store_item_margins","store_id",id,b.item_margins);
+  return updated ? json({ ok: true, store: (await listStoresData(env)).find(x => x.id === id) }) : json({ error: "Active supermarket not found" }, 404);
+}
 async function deleteStore(env, id) {
   await env.DB.prepare("UPDATE stores SET active=0 WHERE id=?").bind(id).run();
   return json({ ok: true, deactivated: true });
@@ -604,6 +654,115 @@ async function listEmployees(env,u){return json({ok:true,employees:await listEmp
 async function listEmployeesDataForUser(env,u){
   const rows=await listEmployeesData(env);if(u.role!=="delivery")return rows;
   return rows.map(e=>({id:e.id,name:e.name,role:e.role,phone:e.phone,active:e.active,assigned_areas:e.assigned_areas,username:e.username,access_role:e.access_role,vehicle_no:e.vehicle_no||""}));
+}
+async function getMyAttendance(env, u) {
+  const employeeId = Number(u.employee_id || 0);
+  if (!employeeId) return json({ error: "Delivery employee account is not linked" }, 403);
+  const [visits, leaves] = await Promise.all([
+    env.DB.prepare("SELECT id,employee_id,check_in_at,check_in_latitude,check_in_longitude,device_id,check_out_at FROM attendance_visits WHERE employee_id=? ORDER BY check_in_at DESC,id DESC LIMIT 500").bind(employeeId).all(),
+    env.DB.prepare("SELECT id,employee_id,from_date,to_date,reason,status,requested_at,reviewed_at,reviewed_by FROM attendance_leave_requests WHERE employee_id=? ORDER BY requested_at DESC,id DESC LIMIT 500").bind(employeeId).all()
+  ]);
+  return json({ ok: true, visits: visits.results, leaves: leaves.results });
+}
+async function createAttendanceCheckIn(req, env, u) {
+  const employeeId = Number(u.employee_id || 0);
+  if (!employeeId) return json({ error: "Delivery employee account is not linked" }, 403);
+  const employee = await env.DB.prepare("SELECT id FROM employees WHERE id=? AND active=1").bind(employeeId).first();
+  if (!employee) return json({ error: "Active delivery employee not found" }, 403);
+  const body = await req.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid check-in details" }, 400);
+  const latitude = Number(body.latitude), longitude = Number(body.longitude);
+  const deviceId = typeof body.device_id === "string" ? body.device_id.trim() : "";
+  if (typeof body.latitude !== "number" || typeof body.longitude !== "number" ||
+      !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    return json({ error: "A valid check-in location is required" }, 400);
+  }
+  if (deviceId.length < 8 || deviceId.length > 128) return json({ error: "A valid device ID is required" }, 400);
+  const openVisit = await env.DB.prepare("SELECT id FROM attendance_visits WHERE employee_id=? AND check_out_at IS NULL").bind(employeeId).first();
+  if (openVisit) return json({ error: "Check out of your current visit before checking in again" }, 409);
+  try {
+    const visit = await env.DB.prepare(
+      "INSERT INTO attendance_visits(employee_id,check_in_latitude,check_in_longitude,device_id) VALUES(?,?,?,?) RETURNING id,employee_id,check_in_at,check_in_latitude,check_in_longitude,device_id,check_out_at"
+    ).bind(employeeId, latitude, longitude, deviceId).first();
+    return json({ ok: true, visit });
+  } catch (error) {
+    const existing = await env.DB.prepare("SELECT id FROM attendance_visits WHERE employee_id=? AND check_out_at IS NULL").bind(employeeId).first();
+    if (existing) return json({ error: "Check out of your current visit before checking in again" }, 409);
+    throw error;
+  }
+}
+async function createAttendanceCheckOut(env, u) {
+  const employeeId = Number(u.employee_id || 0);
+  if (!employeeId) return json({ error: "Delivery employee account is not linked" }, 403);
+  const visit = await env.DB.prepare(
+    "UPDATE attendance_visits SET check_out_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=(SELECT id FROM attendance_visits WHERE employee_id=? AND check_out_at IS NULL ORDER BY check_in_at DESC LIMIT 1) AND employee_id=? AND check_out_at IS NULL RETURNING id,employee_id,check_in_at,check_out_at"
+  ).bind(employeeId, employeeId).first();
+  if (!visit) return json({ error: "There is no open visit to check out" }, 409);
+  return json({ ok: true, visit });
+}
+async function createAttendanceLeave(req, env, u) {
+  const employeeId = Number(u.employee_id || 0);
+  if (!employeeId) return json({ error: "Delivery employee account is not linked" }, 403);
+  const body = await req.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid leave request" }, 400);
+  const fromDate = String(body.from_date || ""), toDate = String(body.to_date || "");
+  const reason = String(body.reason || "").trim();
+  const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  if (!validDate(fromDate) || !validDate(toDate) || fromDate > toDate) {
+    return json({ error: "Enter a valid From Date and To Date in order" }, 400);
+  }
+  if (!reason) return json({ error: "Reason is required" }, 400);
+  if (reason.length > 2000) return json({ error: "Reason must be 2,000 characters or fewer" }, 400);
+  const leave = await env.DB.prepare(
+    "INSERT INTO attendance_leave_requests(employee_id,from_date,to_date,reason,status) VALUES(?,?,?,?,'Requested') RETURNING id,employee_id,from_date,to_date,reason,status,requested_at"
+  ).bind(employeeId, fromDate, toDate, reason).first();
+  return json({ ok: true, leave });
+}
+async function getAttendanceAdminData(env, url) {
+  const from = String(url.searchParams.get("from") || "");
+  const to = String(url.searchParams.get("to") || "");
+  const employeeParam = String(url.searchParams.get("employee_id") || "");
+  const employeeId = employeeParam ? Number(employeeParam) : 0;
+  const fromMs = Date.parse(from), toMs = Date.parse(to);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) {
+    return json({ error: "Valid From and To date-times are required" }, 400);
+  }
+  if (employeeParam && (!Number.isInteger(employeeId) || employeeId < 1)) return json({ error: "Invalid delivery employee" }, 400);
+  const fromDate = String(url.searchParams.get("from_date") || new Date(fromMs).toISOString().slice(0, 10));
+  const toDate = String(url.searchParams.get("to_date") || new Date(toMs).toISOString().slice(0, 10));
+  const validDate = value => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  if (!validDate(fromDate) || !validDate(toDate) || fromDate > toDate) return json({ error: "Valid From and To dates are required" }, 400);
+  const employeeClause = employeeId ? " AND e.id=?" : "";
+  const employeeArgs = employeeId ? [employeeId] : [];
+  const [employees, visits, leaves] = await Promise.all([
+    env.DB.prepare(`SELECT e.id,e.name,e.role,e.active,ua.username FROM employees e JOIN user_accounts ua ON ua.employee_id=e.id AND ua.role='delivery' ORDER BY e.name`).all(),
+    env.DB.prepare(`SELECT v.id,v.employee_id,e.name employee_name,v.check_in_at,v.check_out_at
+      FROM attendance_visits v JOIN employees e ON e.id=v.employee_id
+      WHERE v.check_in_at<=? AND COALESCE(v.check_out_at,strftime('%Y-%m-%dT%H:%M:%fZ','now'))>=?${employeeClause}
+      ORDER BY e.name,v.check_in_at`).bind(to, from, ...employeeArgs).all(),
+    env.DB.prepare(`SELECT l.id,l.employee_id,e.name employee_name,l.from_date,l.to_date,l.reason,l.status,l.requested_at,l.reviewed_at,l.reviewed_by
+      FROM attendance_leave_requests l JOIN employees e ON e.id=l.employee_id
+      WHERE l.from_date<=? AND l.to_date>=?${employeeClause}
+      ORDER BY e.name,l.from_date DESC,l.id DESC`).bind(toDate, fromDate, ...employeeArgs).all()
+  ]);
+  return json({ ok: true, employees: employees.results, visits: visits.results, leaves: leaves.results, from, to });
+}
+async function reviewAttendanceLeave(req, env, u, id) {
+  const body = await req.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid leave review" }, 400);
+  const status = String(body.status || "");
+  if (!["Approved", "Rejected"].includes(status)) return json({ error: "Status must be Approved or Rejected" }, 400);
+  const leave = await env.DB.prepare(
+    "UPDATE attendance_leave_requests SET status=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),reviewed_by=? WHERE id=? AND status='Requested' RETURNING id,employee_id,from_date,to_date,reason,status,requested_at,reviewed_at,reviewed_by"
+  ).bind(status, u.display_name || u.username, id).first();
+  if (leave) return json({ ok: true, leave });
+  const existing = await env.DB.prepare("SELECT id FROM attendance_leave_requests WHERE id=?").bind(id).first();
+  return existing ? json({ error: "This leave request has already been reviewed" }, 409) : json({ error: "Leave request not found" }, 404);
 }
 async function createEmployee(req, env) {
   const b = await req.json();

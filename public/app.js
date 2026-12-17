@@ -1,6 +1,6 @@
 
 const $ = s => document.querySelector(s);
-let state = {page:"dashboard",user:null,customers:[],items:[],employees:[],stores:[],bills:[],expenses:[],deliveries:[],batches:[],oldStock:[],factoryDispatches:[],stats:{},activity:[],deliveryNotes:[],deliveryTempNote:null,nextInvoiceNo:"",stockSummary:null};
+let state = {page:"dashboard",user:null,customers:[],items:[],employees:[],stores:[],bills:[],expenses:[],deliveries:[],batches:[],oldStock:[],factoryDispatches:[],stats:{},activity:[],deliveryNotes:[],deliveryTempNote:null,nextInvoiceNo:"",stockSummary:null,myAttendance:null,myAttendanceError:"",attendanceAdminData:null,attendanceAdminError:"",attendanceMonthData:null,attendanceMonthError:""};
 let discountLock=false;
 state.masterTab="stores"; state.dashboardMetrics=null; state.reportData=null;
 
@@ -15,6 +15,7 @@ const menus = [
   ["stock","▤","Manage Stock","owner"],
   ["payments","₹","Payments","owner"],
   ["expense","↗","Expenses","owner"],
+  ["attendance","◷","Manage Attendance","owner"],
   ["reports","▥","Reports","owner"],
 ];
 
@@ -104,7 +105,7 @@ window.go=go;
 function nav(){
   const effectiveRole=state.user?.role==="manager"?"owner":state.user?.role;const allowed=m=>m[3]==="both"||m[3]===effectiveRole;
   let list=menus.filter(allowed);
-  if(state.user?.role==="delivery") list=[["dashboard","⌂","Dashboard","delivery"],["billing","▣","Billing","delivery"],["supermarkets","🏪","Supermarkets","delivery"],["customers","◉","Customers","delivery"],["delivery-notes","📝","Permanent Delivery Notes","delivery"]];
+  if(state.user?.role==="delivery") list=[["dashboard","⌂","Dashboard","delivery"],["billing","▣","Billing","delivery"],["supermarkets","🏪","Supermarkets","delivery"],["customers","◉","Customers","delivery"],["delivery-notes","📝","Permanent Delivery Notes","delivery"],["attendance-check","◷","Check In / Check Out","delivery"],["attendance-leave","＋","Request Leave","delivery"],["attendance-history","▤","My History","delivery"]];
   if(state.user?.role==="dispatch") list=[["dispatch","📤","Dispatch Entry","dispatch"],["dispatch-records","📋","Stocks Sent Out","dispatch"]];
   $("#nav").innerHTML=list.map(m=>`<button class="${state.page===m[0]?"active":""}" data-p="${m[0]}">${m[1]} <span>${m[2]}</span></button>`).join("");
   document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{go(b.dataset.p);closeMobileNav();});
@@ -114,7 +115,7 @@ function toggleMobileNav(){document.body.classList.toggle("nav-open");const b=$(
 
 function render(){
   const curMenu = menus.find(x=>x[0]===state.page);
-  $("#title").textContent = curMenu ? curMenu[2] : (state.page==="supermarkets"?"Supermarkets":state.page==="delivery-notes"?"Permanent Delivery Notes":state.page==="dispatch"?"Factory Dispatch":state.page==="dispatch-records"?"Stocks Sent Out":"Dashboard");
+  $("#title").textContent = curMenu ? curMenu[2] : (state.page==="supermarkets"?"Supermarkets":state.page==="delivery-notes"?"Permanent Delivery Notes":state.page==="dispatch"?"Factory Dispatch":state.page==="dispatch-records"?"Stocks Sent Out":state.page==="attendance-check"?"Check In / Check Out":state.page==="attendance-leave"?"Request Leave":state.page==="attendance-history"?"My History":"Dashboard");
   nav();
   let c="";
   if(state.page==="dashboard"){
@@ -133,6 +134,10 @@ function render(){
   if(state.page==="payments")c=paymentsPage();
   if(state.page==="reports")c=reportsPage();
   if(state.page==="expense"||state.page==="expenses")c=expensePage();
+  if(state.page==="attendance")c=attendanceAdminPage();
+  if(state.page==="attendance-check")c=attendanceCheckPage();
+  if(state.page==="attendance-leave")c=attendanceLeavePage();
+  if(state.page==="attendance-history")c=attendanceHistoryPage();
   $("#content").innerHTML=c;bindPage();
 }
 
@@ -190,12 +195,12 @@ function billEditor(){
   return `<form id="billForm">
     <div class="sale-type-switch"><label class="sale-type-card active" id="supermarketCard"><input type="radio" name="saleType" id="saleSupermarket" value="supermarket" checked><span>🏪</span><div><b>Supermarket</b><small>Store batch and supermarket pricing</small></div></label><label class="sale-type-card" id="directCard"><input type="radio" name="saleType" id="saleDirect" value="direct"><span>👤</span><div><b>Direct Customer</b><small>Customer account and customer pricing</small></div></label></div>
     <section class="billing-mode-panel" id="supermarketPanel"><h3>Supermarket Bill Details</h3><div class="bill-top-grid"><div class="field code-batch-field"><label>ID No. (optional)<input id="billCode" list="storeCodeOptions" placeholder="e.g. S0001"><datalist id="storeCodeOptions">${activeStores().map(x=>`<option value="${esc(x.code_no || ('S' + String(x.id).padStart(4,"0")))}">${esc(x.name)}</option>`).join("")}</datalist></label></div><div class="field batch-field"><label>Batch No. *<select id="billBatch" ${deliveryBatchDisabled}>${deliveryBatchOptions}</select></label></div>${deliveryAreaField}${deliveryCityField}<div class="field store-field-wrap"><label>Store Name<select id="billStore" class="store-name-select" disabled><option>Select area first</option></select></label></div><div class="field"><label>Supermarket PO / Reference<input id="billRef" placeholder="Optional"></label></div></div></section>
-    <section class="billing-mode-panel hidden" id="directPanel"><h3>Direct Customer Bill Details</h3><div class="bill-top-grid"><div class="field"><label>Code No. (optional)<input id="customerCode" list="customerCodeOptions" placeholder="e.g. C0001"><datalist id="customerCodeOptions">${state.customers.map(x=>`<option value="C${String(x.id).padStart(4,"0")}">${esc(x.name)}</option>`).join("")}</datalist></label></div><div class="field"><label>Direct Customer *<select id="billCustomer"><option value="">Select customer</option>${customers}</select></label></div><div class="field"><label>Customer Batch No.<input id="billCustomerBatch" readonly placeholder="Auto-filled"></label></div></div></section>
+    <section class="billing-mode-panel hidden" id="directPanel"><h3>Direct Customer Bill Details</h3><div class="bill-top-grid"><div class="field"><label>ID No. (optional)<input id="customerCode" list="customerCodeOptions" placeholder="e.g. C0001"><datalist id="customerCodeOptions">${state.customers.map(x=>`<option value="C${String(x.id).padStart(4,"0")}">${esc(x.name)}</option>`).join("")}</datalist></label></div><div class="field"><label>Direct Customer *<select id="billCustomer"><option value="">Select customer</option>${customers}</select></label></div><div class="field"><label>Customer Batch No.<input id="billCustomerBatch" readonly placeholder="Auto-filled"></label></div></div></section>
     <section class="billing-mode-panel shared-bill-panel"><h3>Invoice & Delivery Details</h3><div class="bill-top-grid"><div class="field"><label>Invoice Number *<input id="billInvoiceNo" value="${esc(defaultBillNo)}" data-default-no="${esc(defaultBillNo)}" placeholder="e.g. IH-000001" required></label></div><div class="field"><label>Bill No<input id="billManualNo" placeholder="Enter bill number (optional)"></label></div><div class="field"><label>Order Type<select id="orderType"><option>Delivery</option><option>Walk-in</option><option>Takeaway</option><option>Online</option></select></label></div><div class="field"><label>Delivery By<select id="deliveryBoy"><option value="">Not assigned</option>${employees}</select></label></div><div class="field"><label>Kilometer Reading<input id="billKmReading" type="number" min="0" step="0.1" placeholder=""></label></div><div class="field"><label>Vehicle No.<input id="billVehicleNo" value="${esc(defaultVehicle)}" data-auto-filled="${defaultVehicle?"1":"0"}" placeholder="Vehicle number"></label></div><div class="field"><label>Landmark<input id="billLandmark" placeholder="Near landmark"></label></div><div class="field"><label>Bill By<select id="billBy">${billers}</select></label></div><div class="field"><label>Bill To GSTIN<input id="billGst" placeholder="Auto-filled where available"></label></div><div class="field full"><label>Invoice Note<input id="billNote" placeholder="Optional"></label></div></div></section>
     <section class="shared-delivery-notes"><h3>Delivery Permanent Notes</h3><p class="muted">Shared permanent notes — visible to the assigned delivery person and owner.</p><div id="billingDeliveryNotes">${renderDeliveryNotes()}</div></section><div class="bill-items-head"><div><h3>Bill Items</h3><span class="muted">Qty = physical units. R-Qty = replacement. G-Qty = gift. Net Qty = Qty − R-Qty − G-Qty. Rates and GST are applied by selected item.</span></div><button type="button" class="primary add-item-btn" id="addRow">＋ Add Item</button></div>
     <div class="bill-table-wrap"><table class="bill-table"><thead><tr><th>#</th><th>Item</th><th>Unit</th><th>MRP</th><th>Rate</th><th>Qty</th><th>R-Qty</th><th>G-Qty</th><th>Net Qty</th><th>Before GST</th><th>GST% (in Rupees)</th><th>Total</th><th></th></tr></thead><tbody id="billRows"></tbody></table></div>
     <div class="bill-bottom"><div class="notes-box"><label>Invoice Notes<textarea id="invoiceNotes" rows="4" placeholder="Delivery instructions / notes"></textarea></label></div><div class="totals-box"><div><span>Gross Amount</span><b id="grossTotal">₹0.00</b></div><div><span>Discount %</span><input id="discountPct" type="number" min="0" max="100" step="0.01" value="0"></div><div><span>Discount Amount</span><input id="discountAmtInput" type="number" min="0" step="0.01" value="0"></div><div><span>GST (item-wise)</span><b id="gstTotal">₹0.00</b></div><div class="grand"><span>Grand Total</span><strong id="grandTotal">₹0.00</strong></div></div></div>
-    <div class="payment-strip"><div><label>Payment Mode<select id="paymentMode"><option value="">Select payment mode</option><option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option></select></label></div><div><label>Payment Reference<input id="paymentRef" placeholder="UPI / transaction no."></label></div><div class="paid-badge"><label for="paymentStatus">Payment status</label><select id="paymentStatus"><option value="Paid">Paid</option><option value="Not Paid">Not Paid</option></select><span>Choose the current payment status.</span></div><div><label for="paymentDate">Payment Date<input id="paymentDate" type="date" value="${today()}"></label></div><div class="change-box"><small>Bill total</small><b id="amountToCollect">₹0.00</b></div></div><div class="form-actions"><button type="button" class="secondary" id="clearBill">Clear</button><button type="button" class="view-bill-btn" id="previewBillBtn">👁 View Bill</button><button type="submit" class="primary save-btn">Save Bill & Print</button></div><div id="billMessage" class="error"></div>
+    <div class="payment-strip"><div><label>Payment Mode<select id="paymentMode"><option value="">Select payment mode</option><option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option><option>QR Code</option><option>UPI ID</option></select></label></div><div><label>Payment Reference<input id="paymentRef" placeholder="UPI / transaction no."></label></div><div class="paid-badge"><label for="paymentStatus">Payment status</label><select id="paymentStatus"><option value="Paid">Paid</option><option value="Not Paid">Not Paid</option></select><span>Choose the current payment status.</span></div><div><label for="paymentDate">Payment Date<input id="paymentDate" type="date" value="${today()}"></label></div><div class="change-box"><small>Bill total</small><b id="amountToCollect">₹0.00</b></div></div><div id="billingQrPanel" class="billing-qr-panel hidden"><img src="/izm-homa-qr.jpeg" alt="IZM HOMA UPI payment QR code"><div><b>Scan to pay IZM HOMA</b><span>UPI ID: <strong>fazlehasn-2@okhdfcbank</strong></span></div></div><div class="form-actions"><button type="button" class="secondary" id="clearBill">Clear</button><button type="button" class="view-bill-btn" id="previewBillBtn">👁 View Bill</button><button type="submit" class="primary save-btn">Save Bill & Print</button></div><div id="billMessage" class="error"></div>
   </form>`;
 }
 function addBillRow(){
@@ -346,6 +351,8 @@ async function cancelBill(id){if(!confirm("Cancel this bill? Stock will be resto
 function invoiceHtml(b,items,payments){
   const totalTax=items.reduce((a,i)=>a+Number(i.cgst_amount||0)+Number(i.sgst_amount||0),0);
   const gross=Number(b.gross_amount||0), discount=Number(b.discount_amount||0), grand=Number(b.grand_total||0);
+  const paymentMode=payments[0]?.mode||b.payment_mode||"";
+  const showQr=["QR Code","UPI ID"].includes(paymentMode);
   const detailRows=[
     ["Invoice Number",b.invoice_no||"—"],
     ["Bill No.",b.bill_no||"—"],
@@ -365,7 +372,7 @@ function invoiceHtml(b,items,payments){
   <div class="billto"><b>Bill To:</b> ${esc(b.store_name||b.customer_name||"Direct Customer")}<br>${b.store_name?`<b>Location:</b> ${esc(b.city||"")} / ${esc(b.area||"")}<br>`:esc(b.customer_address||"")}${b.landmark?`<b>Landmark:</b> ${esc(b.landmark)}<br>`:""}<b>GSTIN:</b> ${esc(b.gst_no||"—")} &nbsp; <b>Order:</b> ${esc(b.order_type||"Delivery")}</div>
   <table class="items"><thead><tr><th class="col-no">#</th><th>Item</th><th>Qty</th><th>R</th><th>G</th><th>Net</th><th class="col-rate">Rate</th><th class="col-taxable">Before GST</th><th class="col-gst">GST</th><th>Total</th></tr></thead><tbody>${items.map((i,n)=>{const tax=Number(i.cgst_amount||0)+Number(i.sgst_amount||0);const net=Number(i.net_qty??Math.max(0,Number(i.sale_qty||0)-Number(i.r_qty||0)-Number(i.g_qty||0)));const base=Number(i.taxable_amount??(net*Number(i.rate||0)));return `<tr><td class="col-no">${n+1}</td><td>${esc(i.item_name)}</td><td>${num(i.sale_qty)}</td><td>${num(i.r_qty)}</td><td>${num(i.g_qty)}</td><td>${num(net)}</td><td class="col-rate">${money(i.rate)}</td><td class="col-taxable">${money(base)}</td><td class="col-gst">${num(i.gst_rate||0)}% (${money(tax)})</td><td>${money(base+tax)}</td></tr>`}).join("")}</tbody></table>
   <section class="totals-wrap"><table class="totalbox"><tr><td>Gross Amount (Before GST)</td><td class="right">${money(gross)}</td></tr><tr><td>Discount (${Number(b.discount_pct||0).toFixed(2)}%)</td><td class="right">−${money(discount)}</td></tr><tr><td>GST (item-wise)</td><td class="right">${money(totalTax)}</td></tr><tr class="grand"><td>GRAND TOTAL</td><td class="right">${money(grand)}</td></tr></table></section>
-  <div class="meta"><b>Payment:</b> ${esc(payments[0]?.mode||b.payment_mode||"—")} ${payments[0]?.reference?`&nbsp; <b>Ref:</b> ${esc(payments[0].reference)}`:""}</div><div class="foot">Thanks for choosing IZM HOMA.</div>${b.kilometer_reading!==null&&b.kilometer_reading!==undefined&&String(b.kilometer_reading)!==""?`<div style="margin-top:18px;padding-top:7px;border-top:1px dashed #C5A86A;text-align:right;font-weight:bold">Kilometer Reading: ${esc(b.kilometer_reading)} km</div>`:""}</body></html>`;
+  <div class="meta"><b>Payment:</b> ${esc(paymentMode||"—")} ${payments[0]?.reference?`&nbsp; <b>Ref:</b> ${esc(payments[0].reference)}`:""}</div>${showQr?`<div style="display:flex;align-items:center;gap:12px;margin:12px 0;padding:10px;border:1px solid #dfe6f5;border-radius:6px;max-width:380px"><img src="/izm-homa-qr.jpeg" alt="IZM HOMA UPI QR code" style="width:90px;height:120px;object-fit:contain"><div><b>Scan to pay IZM HOMA</b><br>UPI ID: fazlehasn-2@okhdfcbank</div></div>`:""}<div class="foot">Thanks for choosing IZM HOMA.</div>${b.kilometer_reading!==null&&b.kilometer_reading!==undefined&&String(b.kilometer_reading)!==""?`<div style="margin-top:18px;padding-top:7px;border-top:1px dashed #C5A86A;text-align:right;font-weight:bold">Kilometer Reading: ${esc(b.kilometer_reading)} km</div>`:""}</body></html>`;
 }
 
 function customersPage(){
@@ -388,7 +395,7 @@ function masterPage(){
     <section class="master-card" id="itemsSection"><div class="section-head"><div><h3>Items, MRP & GST</h3><span class="muted">Each item has its own MRP and GST rate used automatically in billing.</span></div><button class="primary small-btn" id="newItem">＋ Add Item</button></div><div id="itemEditor"></div>${table(["Item","Unit","MRP","GST","Current Stock","Reorder",""],state.items.filter(i=>i.active!==0).map(i=>`<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.unit||"")}</td><td>${money(i.mrp)}</td><td><span class="badge">${num(i.gst_rate)}%</span></td><td>${num(i.stock_qty)}</td><td>${num(i.reorder_level)}</td><td><button class="link-btn" data-edit-i="${i.id}">Edit</button> <button class="link-btn danger" data-del-i="${i.id}">Delete</button></td></tr>`))}</section>
     <section class="master-card" id="batchesSection"><div class="section-head"><div><h3>Batches</h3><span class="muted">Production slots, old stock and date-wise available quantities.</span></div><button class="primary small-btn" id="newBatch">＋ Add Batch</button></div><div id="batchEditor"></div>
       <section class="factory-stock-panel"><h3>Old Stock by Item and Date</h3><p class="muted">Old Stock is added to current inventory. Updating an existing date adjusts inventory by the change only.</p><div class="grid"><div class="field"><label>Date<input id="batchOldStockDate" type="date" value="${esc(state.batchOldStockDate||today())}"></label></div><div class="field"><label>Item<select id="batchOldStockItem">${state.items.filter(i=>i.active!==0).map(i=>`<option value="${i.id}" ${Number(state.batchOldStockItem)===Number(i.id)?"selected":""}>${esc(i.name)}</option>`).join("")}</select></label></div><div class="field"><label>Old Stock Quantity<input id="batchOldStockQty" type="number" min="0" step="0.01" value="0"></label></div></div><div class="actions"><button type="button" class="primary small-btn" id="saveOldStock">Save Old Stock</button></div></section>
-      <div class="stock-history-filters"><label>Production Date<input id="batchDateFilter" type="date" value="${esc(state.batchDateFilter||"")}"></label><label>Production Item<select id="batchKindFilter"><option value="all" ${!state.batchKindFilter||state.batchKindFilter==="all"?"selected":""}>All items</option><option value="taftoon" ${state.batchKindFilter==="taftoon"?"selected":""}>Taftoon</option><option value="lavash" ${state.batchKindFilter==="lavash"?"selected":""}>Lavash</option><option value="other" ${state.batchKindFilter==="other"?"selected":""}>Other items</option></select></label></div>
+      <div class="stock-history-filters"><label>From Date<input id="batchFromFilter" type="date" value="${esc(state.batchDateFrom||"")}"></label><label>To Date<input id="batchToFilter" type="date" value="${esc(state.batchDateTo||"")}"></label><label>Production Item<select id="batchKindFilter"><option value="all" ${!state.batchKindFilter||state.batchKindFilter==="all"?"selected":""}>All items</option><option value="taftoon" ${state.batchKindFilter==="taftoon"?"selected":""}>Taftoon</option><option value="lavash" ${state.batchKindFilter==="lavash"?"selected":""}>Lavash</option><option value="other" ${state.batchKindFilter==="other"?"selected":""}>Other items</option></select></label></div>
       <div id="batchDailySummary">${renderBatchDailySummary()}</div><div id="batchRecordsTable">${renderBatchRecordsTable()}</div>
     </section>
     <section class="master-card" id="employeesSection"><div class="section-head"><div><h3>Employees / Delivery & Dispatch Persons</h3><span class="muted">Personal login and system access roles.</span></div><button class="primary small-btn" id="newEmployee">＋ Add Employee</button></div><div id="employeeEditor"></div>${table(["Name","Role / Access","Assigned Areas","Login","Last Login","Last Logout","Total Time","Status",""],state.employees.map(e=>`<tr><td>${e.photo_url?`<img class="employee-list-photo" src="${esc(e.photo_url)}" alt="">`:""}<b>${esc(e.name)}</b></td><td>${esc(e.access_role==='dispatch'?'Dispatch Person':e.access_role==='manager'?'Manager':(e.role||'Delivery Person'))}</td><td>${esc(e.assigned_areas||"—")}</td><td>${esc(e.username||"—")}</td><td>${esc(e.last_login?displayDateTime(e.last_login):"Never")}</td><td>${esc(e.last_logout?displayDateTime(e.last_logout):"—")}</td><td>${formatDuration(e.total_seconds)}</td><td><span class="badge ${e.active?"ok":"warn"}">${e.active?"Active":"Disabled"}</span></td><td><button class="link-btn" data-edit-e="${e.id}">Edit</button> <button class="link-btn danger" data-del-e="${e.id}">Disable</button></td></tr>`))}</section>
@@ -407,26 +414,32 @@ function batchForm(b={}){
   return `<div class="form compact-editor"><h3>${b.id?"Edit Production Batch":"Add Production Batch"}</h3><p class="muted">Batch numbers are generated per production date, e.g. SL-20261020-001, SL-20261020-002. The next day starts at 001 with a new date code.</p><div class="grid"><div class="field"><label>Batch No.<input id="bNo" value="${esc(generated)}" ${b.id?"":"readonly"}></label></div><div class="field"><label>Item<select id="bItem">${state.items.filter(i=>i.active!==0).map(i=>`<option value="${i.id}" ${Number(i.id)===Number(b.item_id)?"selected":""}>${esc(i.name)} · ${esc(i.unit||"Unit")}</option>`).join("")}</select></label></div><div class="field"><label>Produced Quantity<input id="bQty" type="number" min="0" step="0.01" value="${Number(b.quantity||0)}"></label></div><div class="field"><label>Atta (kg)<input id="bAtta" type="number" min="0" step="0.01" value="${Number(b.atta_kg||0)}"></label></div><div class="field"><label>Maida (kg)<input id="bMaida" type="number" min="0" step="0.01" value="${Number(b.maida_kg||0)}"></label></div><div class="field"><label>Total (kg)<input id="bTotal" type="number" value="${Number(b.total_kg??(Number(b.atta_kg||0)+Number(b.maida_kg||0)))}" readonly></label></div><div class="field"><label>Produced On<input id="bProduced" type="date" value="${esc(todayValue)}"></label></div><div class="field"><label>Expiry On (optional)<input id="bExpiry" type="date" value="${esc(b.expiry_on||"")}"></label></div><div class="field"><label>Production Notes<input id="bNotes" value="${esc(b.notes||"")}" placeholder="Shift, operator, quality notes"></label></div></div><div class="actions"><button class="secondary" id="cancelBatch">Cancel</button> <button class="primary small-btn" id="saveBatch" data-id="${b.id||""}">${b.id?"Update Batch":"Add Batch"}</button></div></div>`;
 }
 function renderBatchDailySummary(){
-  const selectedDate=state.batchDateFilter||"",totals=productionTotalsForDate(selectedDate);
-  const allProducts=(state.batches||[]).filter(b=>!selectedDate||String(b.produced_on||"").slice(0,10)===selectedDate).reduce((sum,b)=>sum+Number(b.quantity||0),0)
-    +(state.oldStock||[]).filter(x=>!selectedDate||String(x.stock_date||"").slice(0,10)===selectedDate).reduce((sum,x)=>sum+Number(x.quantity||0),0);
-  const title=selectedDate?`Totals for ${displayDate(selectedDate)}`:"Totals across all dates";
-  const dates=[...new Set([...(state.batches||[]).map(b=>String(b.produced_on||"").slice(0,10)),...(state.oldStock||[]).map(x=>String(x.stock_date||"").slice(0,10))].filter(Boolean))]
-    .filter(d=>!selectedDate||d===selectedDate).sort((a,b)=>b.localeCompare(a));
+  const from=state.batchDateFrom||"",to=state.batchDateTo||"",validRange=!(from&&to&&from>to);
+  const inRange=date=>validRange&&(!from||date>=from)&&(!to||date<=to);
+  const batches=(state.batches||[]).filter(b=>inRange(String(b.produced_on||"").slice(0,10)));
+  const oldStocks=(state.oldStock||[]).filter(x=>inRange(String(x.stock_date||"").slice(0,10)));
+  const sumKind=(kind,items,key)=>items.filter(x=>productionItemKind(x.item_name)===kind).reduce((sum,x)=>sum+Number(x[key]||0),0);
+  const totals={
+    taftoon:{produced:sumKind("taftoon",batches,"quantity"),oldStock:sumKind("taftoon",oldStocks,"quantity")},
+    lavash:{produced:sumKind("lavash",batches,"quantity"),oldStock:sumKind("lavash",oldStocks,"quantity")}
+  };
+  const producedTotal=batches.reduce((sum,b)=>sum+Number(b.quantity||0),0);
+  const allProducts=batches.reduce((sum,b)=>sum+Number(b.quantity||0),0)+oldStocks.reduce((sum,x)=>sum+Number(x.quantity||0),0);
+  const title=!validRange?"Invalid date range":from||to?`Totals ${from?`from ${displayDate(from)}`:""}${from&&to?" ":""}${to?`to ${displayDate(to)}`:""}`:"Totals across all dates";
+  const dates=[...new Set([...batches.map(b=>String(b.produced_on||"").slice(0,10)),...oldStocks.map(x=>String(x.stock_date||"").slice(0,10))].filter(Boolean))].sort((a,b)=>b.localeCompare(a));
   const rows=dates.map(date=>{
-    const batchRows=(state.batches||[]).filter(b=>String(b.produced_on||"").slice(0,10)===date);
-    const oldRows=(state.oldStock||[]).filter(x=>String(x.stock_date||"").slice(0,10)===date);
-    const sumKind=(kind,items,key)=>items.filter(x=>productionItemKind(x.item_name)===kind).reduce((sum,x)=>sum+Number(x[key]||0),0);
+    const batchRows=batches.filter(b=>String(b.produced_on||"").slice(0,10)===date);
+    const oldRows=oldStocks.filter(x=>String(x.stock_date||"").slice(0,10)===date);
     const tProd=sumKind("taftoon",batchRows,"quantity"),tOld=sumKind("taftoon",oldRows,"quantity");
     const lProd=sumKind("lavash",batchRows,"quantity"),lOld=sumKind("lavash",oldRows,"quantity");
     const other=batchRows.filter(x=>productionItemKind(x.item_name)==="other").reduce((sum,x)=>sum+Number(x.quantity||0),0)+oldRows.filter(x=>productionItemKind(x.item_name)==="other").reduce((sum,x)=>sum+Number(x.quantity||0),0);
     return `<tr><td>${esc(displayDate(date))}</td><td>${num(tProd)}</td><td>${num(tOld)}</td><td><b>${num(tProd+tOld)}</b></td><td>${num(lProd)}</td><td>${num(lOld)}</td><td><b>${num(lProd+lOld)}</b></td><td>${num(other)}</td><td><b>${num(tProd+tOld+lProd+lOld+other)}</b></td></tr>`;
   });
-  return `<section class="factory-stock-panel"><h3>Daily Production + Old Stock</h3><p class="muted">${esc(title)}. Old Stock and produced quantity are shown separately and combined by item.</p><div class="stats">${card("TAFTOON TOTAL",num(totals.taftoon.produced+totals.taftoon.oldStock),`Produced ${num(totals.taftoon.produced)} + Old Stock ${num(totals.taftoon.oldStock)}`,"green")}${card("LAVASH TOTAL",num(totals.lavash.produced+totals.lavash.oldStock),`Produced ${num(totals.lavash.produced)} + Old Stock ${num(totals.lavash.oldStock)}`,"green")}${card("ALL ITEMS TOTAL",num(allProducts),"Produced + Old Stock","green")}</div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Taftoon Produced</th><th>Taftoon Old Stock</th><th>Taftoon Total</th><th>Lavash Produced</th><th>Lavash Old Stock</th><th>Lavash Total</th><th>Other Items</th><th>All Items Total</th></tr></thead><tbody>${rows.length?rows.join(""):`<tr><td colspan="9" class="empty">No production or old stock recorded for this date.</td></tr>`}</tbody></table></div></section>`;
+  return `<section class="factory-stock-panel"><h3>Daily Production + Old Stock</h3><p class="muted">${esc(title)}. Old Stock and produced quantity are shown separately and combined by item.</p>${!validRange?`<p class="error">From Date must be on or before To Date.</p>`:""}<div class="stats">${card("PRODUCTION TOTAL",num(producedTotal),"Produced quantity in selected date range","green")}${card("TAFTOON TOTAL",num(totals.taftoon.produced+totals.taftoon.oldStock),`Produced ${num(totals.taftoon.produced)} + Old Stock ${num(totals.taftoon.oldStock)}`,"green")}${card("LAVASH TOTAL",num(totals.lavash.produced+totals.lavash.oldStock),`Produced ${num(totals.lavash.produced)} + Old Stock ${num(totals.lavash.oldStock)}`,"green")}${card("ALL ITEMS TOTAL",num(allProducts),"Produced + Old Stock","green")}</div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Taftoon Produced</th><th>Taftoon Old Stock</th><th>Taftoon Total</th><th>Lavash Produced</th><th>Lavash Old Stock</th><th>Lavash Total</th><th>Other Items</th><th>All Items Total</th></tr></thead><tbody>${rows.length?rows.join(""):`<tr><td colspan="9" class="empty">No production or old stock recorded for this date range.</td></tr>`}</tbody></table></div></section>`;
 }
 function renderBatchRecordsTable(){
-  const date=state.batchDateFilter||"",kind=state.batchKindFilter||"all";
-  const rows=(state.batches||[]).filter(b=>(!date||String(b.produced_on||"").slice(0,10)===date)&&(kind==="all"||productionItemKind(b.item_name)===kind))
+  const from=state.batchDateFrom||"",to=state.batchDateTo||"",kind=state.batchKindFilter||"all",validRange=!(from&&to&&from>to);
+  const rows=(state.batches||[]).filter(b=>{const date=String(b.produced_on||"").slice(0,10);return validRange&&(!from||date>=from)&&(!to||date<=to)&&(kind==="all"||productionItemKind(b.item_name)===kind);})
     .map(b=>`<tr><td><b>${esc(b.batch_no)}</b></td><td>${esc(b.item_name||"")} · ${esc(b.unit||"")}</td><td>${num(b.quantity)}</td><td>${num(b.atta_kg)}</td><td>${num(b.maida_kg)}</td><td><b>${num(b.total_kg??(Number(b.atta_kg||0)+Number(b.maida_kg||0)))}</b></td><td>${esc(b.produced_on||"")}</td><td>${esc(b.expiry_on||"—")}</td><td><button class="link-btn" data-edit-b="${b.id}">Edit</button> <button class="link-btn danger" data-del-b="${b.id}">Delete</button></td></tr>`);
   return table(["Batch No.","Item","Produced Qty","Atta (kg)","Maida (kg)","Total (kg)","Produced","Expiry",""],rows);
 }
@@ -516,10 +529,68 @@ function deliveryStaffPage(){
   const unpaidSupermarkets=state.bills.filter(b=>b.store_name&&b.status!=="Paid"&&b.status!=="Cancelled");
   const todaysPayments=state.bills.filter(b=>String(b.payment_date||"").slice(0,10)===todayDate&&Number(b.delivery_employee_id||0)===Number(state.user.employee_id)&&b.status==="Paid");const modeSummary={};todaysPayments.forEach(b=>{const mode=b.payment_mode||"Unknown";modeSummary[mode]??={amount:0,count:0};modeSummary[mode].amount+=Number(b.grand_total||0);modeSummary[mode].count++;});const edited=state.bills.filter(b=>b.edited_at);
   return `<div class="delivery-dashboard"><div id="dashboardChangeAlertHost">${renderDashboardChangeAlert()}</div><div class="delivery-welcome"><div><small>IZM HOMA DELIVERY</small><h2>${esc(nameWithAreas)}</h2><p>Your assigned orders only. Assignments are grouped by delivery date.</p><div class="delivery-quick-tools"><button type="button" class="delivery-tool-btn" id="toggleCalculator" aria-expanded="false" title="Open calculator"><span aria-hidden="true">🧮</span><b>Calculator</b></button><button type="button" class="delivery-tool-btn" id="toggleTempNotes" aria-expanded="${hasTemp?"true":"false"}" title="Temporary pencil note (auto-vanishes after 24 hours)"><span aria-hidden="true">✏️</span><b>Quick Note (24h)${hasTemp?" ●":""}</b></button></div></div><div class="delivery-count"><b>${state.deliveries.length}</b><span>Assigned orders</span></div></div>
+  ${attendanceHomeCards()}
   <section class="delivery-vehicle-card"><div class="delivery-vehicle-head"><div><h3>🚚 My Vehicle No.</h3><p class="muted">Save your vehicle number — it auto-fills on your bills.</p></div><span id="vehicleSavedStatus" class="notes-status-badge ${savedVehicle?"saved":""}">${savedVehicle?"✓ Saved":"Not set"}</span></div><div class="delivery-vehicle-form"><input id="deliveryVehicleNo" value="${esc(savedVehicle)}" placeholder="Enter vehicle no. (e.g. KA-05-AB-1234)" maxlength="40"><button type="button" class="primary small-btn" id="saveDeliveryVehicleBtn">Save Vehicle No.</button></div></section>
   <div class="delivery-tools-area"><section id="deliveryCalculator" class="delivery-utility-card calculator-card hidden"><div class="utility-card-head"><h3>Quick Calculator</h3><button type="button" class="utility-close" data-close-utility="deliveryCalculator" aria-label="Close calculator">×</button></div><input id="calculatorDisplay" class="calculator-display" inputmode="decimal" aria-label="Calculator display" placeholder="0" autocomplete="off"><div class="calculator-keys">${['7','8','9','÷','4','5','6','×','1','2','3','−','C','0','.','+','⌫','=','%'].map(k=>`<button type="button" class="${['÷','×','−','+','=','%'].includes(k)?'calc-op':''} ${k==='='?'calc-equals':''}" data-calc-key="${k}">${k}</button>`).join('')}</div></section><section id="deliveryTempNotes" class="delivery-utility-card notes-card ${hasTemp?"":"hidden"}"><div class="utility-card-head"><div><h3>✏️ Temporary Pencil Note (24h)</h3><small id="tempNoteExpiryBadge" class="temp-expiry-badge">${hasTemp?esc(formatRemaining24h(activeTemp.expires_at)):"Auto-vanishes after 24 hours"}</small></div><button type="button" class="utility-close" data-close-utility="deliveryTempNotes" aria-label="Close temporary note">×</button></div><textarea id="tempNotesText" rows="4" placeholder="Jot down quick temporary notes... Automatically vanishes 24 hours after saving.">${esc(activeTemp?.note||"")}</textarea><div class="notes-save-line"><span id="tempNotesStatus">${hasTemp?"Active (24h auto-expire)":"Empty"}</span><div style="display:flex;gap:6px"><button type="button" class="secondary small-btn" id="clearTempNotes">Clear</button><button type="button" class="primary small-btn" id="saveTempNotesBtn">Save Note</button></div></div></section></div>
   <div class="delivery-collection-summary"><div><small>Today's assignments</small><strong>${todayRows.length}</strong></div><div><small>Total to collect today</small><strong>${money(collect)}</strong><span>Unpaid balance on today's bills assigned to you</span></div><div><small>Today's payments by mode</small>${Object.entries(modeSummary).map(([mode,v])=>`<span><b>${esc(mode)}</b> — ${money(v.amount)} (${v.count} bill${v.count===1?"":"s"})</span>`).join("")||"<span>No payments recorded today</span>"}</div></div><section class="factory-stock-panel"><h3>Factory Stock Taken</h3><p class="muted">Enter quantities taken from the factory. Remaining quantity automatically subtracts billable net quantity (Qty − R-Qty − G-Qty).</p><div class="factory-stock-form"><label>Date<input id="factoryStockDate" type="date" value="${todayDate}"></label><label>Item<select id="factoryStockItem">${state.items.filter(i=>i.active!==0).map(i=>`<option value="${i.id}">${esc(i.name)} · ${esc(i.unit||"")}</option>`).join("")}</select></label><label>Qty taken<input id="factoryStockQty" type="number" min="0" step="0.01" value="0"></label><button class="primary small-btn" id="saveFactoryStock">Save Quantity</button></div><div id="factoryStockTable"><p class="muted">Loading factory stock…</p></div>
   <div class="stock-history-section"><h4>📅 All Date-wise & Month-wise Factory Stock History</h4><div class="stock-history-filters"><label>Month<input id="dsHistMonth" type="month" value="${todayDate.slice(0,7)}"></label><label>From<input id="dsHistFrom" type="date"></label><label>To<input id="dsHistTo" type="date" value="${todayDate}"></label><button type="button" class="secondary small-btn" id="dsLoadHistoryBtn">Load History</button></div><div class="stock-history-tabs" id="dsHistoryTabs"><button type="button" class="active" data-ds-tab="daily">All Date-wise Data</button><button type="button" data-ds-tab="dates">Date-wise Totals</button><button type="button" data-ds-tab="monthly">Month-wise Summary</button><button type="button" data-ds-tab="month-items">Month + Item Breakdown</button></div><div id="dsHistoryTable"><p class="muted">Loading history…</p></div></div></section><section class="edited-bills-panel"><h3>Edited Bills & Payment Updates</h3><p class="muted">Edited bills assigned to you, including payment status, date and mode.</p>${table(["Invoice","Batch","Store / Customer","Area / City","Edited","Status","Payment Date","Mode","Amount",""],edited.map(b=>`<tr><td><b>${esc(b.invoice_no)}</b></td><td>${esc(b.batch_no||"—")}</td><td>${b.store_name?`<span class="supermarket-name-box">${esc(b.store_name)}</span>`:esc(b.customer_name||"Individual")}</td><td>${esc([b.area,b.city].filter(Boolean).join(" / ")||"—")}</td><td>${esc(displayDate(b.edited_at))}</td><td>${esc(b.status||"Not Paid")}</td><td>${esc(displayDate(b.payment_date||b.invoice_date))}</td><td>${esc(b.payment_mode||"—")}</td><td>${money(b.grand_total)}</td><td><button class="link-btn" data-edit-payment="${b.id}">Edit Payment</button></td></tr>`))}</section><details class="unpaid-supermarket-panel"><summary>Supermarkets with unpaid bills (${unpaidSupermarkets.length})</summary><div class="unpaid-supermarket-list">${unpaidSupermarkets.map(b=>`<div class="unpaid-supermarket-row"><div><b class="supermarket-name-box">${esc(b.store_name)}</b><small>${esc(b.invoice_no)} · ${esc(b.batch_no||"")} · ${money(b.grand_total)}</small></div><button class="secondary" data-edit-payment="${b.id}">Record Payment</button></div>`).join("")||`<p class="muted">No unpaid supermarket bills.</p>`}</div></details><div class="delivery-day-groups">${groups.map(g=>{const rows=state.deliveries.filter(d=>(d.delivery_date||"").slice(0,10)===g.date);return rows.length?`<section class="delivery-day-group"><header><h3>${esc(g.title)}</h3><span>${rows.length} assignment${rows.length===1?"":"s"} · ${money(rows.reduce((a,d)=>a+Number(d.grand_total||0),0))}</span></header><div class="delivery-orders">${rows.map(orderCard).join("")}</div></section>`:""}).join("")}${state.deliveries.length===0?`<div class="empty delivery-empty">No orders have been assigned to you yet.</div>`:""}</div></div>`;
+}
+function attendanceHomeCards(){
+  const cards=[["attendance-check","◷","Check In / Check Out","Record your visit with your current location."],["attendance-leave","＋","Request Leave","Submit and track leave requests."],["attendance-history","▤","My History","Review your attendance and leave status."]];
+  return `<section class="attendance-home"><div class="section-head"><div><h3>Attendance</h3><p class="muted">Attendance is separate from delivery assignments.</p></div></div><div class="quick-grid">${cards.map(([page,icon,title,description])=>`<button type="button" data-attendance-page="${page}"><span>${icon}</span><b>${title}</b><small>${description}</small></button>`).join("")}</div></section>`;
+}
+function attendanceCheckPage(){
+  const visit=state.myAttendance?.visits?.find(row=>!row.check_out_at);
+  return `<div class="attendance-page"><div class="pagehead"><div><h2>Check In / Check Out</h2><p class="muted">Each completed check-in and check-out pair is recorded as one visit.</p></div></div>${state.myAttendanceError?`<p class="error">${esc(state.myAttendanceError)}</p>`:""}<section class="attendance-panel"><h3>${visit?"Visit in progress":"No open visit"}</h3>${visit?`<p>Checked in at <b>${esc(displayDateTime(visit.check_in_at))}</b></p><p class="muted">Location recorded: ${Number(visit.check_in_latitude).toFixed(5)}, ${Number(visit.check_in_longitude).toFixed(5)}</p><button type="button" class="primary" id="attendanceCheckOut">Check Out</button>`:`<p class="muted">Allow location access when prompted to record your check-in location.</p><button type="button" class="primary" id="attendanceCheckIn">Check In</button>`}<p class="muted" id="attendanceActionMessage"></p></section></div>`;
+}
+function attendanceLeavePage(){
+  return `<div class="attendance-page"><div class="pagehead"><div><h2>Request Leave</h2><p class="muted">Provide dates and a reason. New requests start as Requested.</p></div></div><form id="attendanceLeaveForm" class="attendance-panel"><div class="grid"><div class="field"><label>From Date *<input id="attendanceLeaveFrom" type="date" required></label></div><div class="field"><label>To Date *<input id="attendanceLeaveTo" type="date" required></label></div><div class="field full"><label>Reason *<textarea id="attendanceLeaveReason" rows="4" maxlength="2000" required></textarea></label></div></div><div class="actions"><button type="submit" class="primary">Submit Leave Request</button></div><p class="muted" id="attendanceLeaveMessage"></p></form></div>`;
+}
+function attendanceHistoryPage(){
+  const visits=state.myAttendance?.visits||[],leaves=state.myAttendance?.leaves||[];
+  return `<div class="attendance-page"><div class="pagehead"><div><h2>My History</h2><p class="muted">Only your attendance visits and leave requests are shown here.</p></div></div>${state.myAttendanceError?`<p class="error">${esc(state.myAttendanceError)}</p>`:""}<section class="attendance-panel"><h3>Attendance Visits</h3>${table(["Check In","Check Out","Hours","Location","Device ID"],visits.map(visit=>`<tr><td>${esc(displayDateTime(visit.check_in_at))}</td><td>${esc(displayDateTime(visit.check_out_at))}</td><td>${visit.check_out_at?attendanceHours(visit.check_in_at,visit.check_out_at).toFixed(2):"Open"}</td><td>${Number(visit.check_in_latitude).toFixed(5)}, ${Number(visit.check_in_longitude).toFixed(5)}</td><td>${esc(visit.device_id)}</td></tr>`))}</section><section class="attendance-panel"><h3>Leave Requests</h3>${table(["From","To","Reason","Status","Requested"],leaves.map(leave=>`<tr><td>${esc(displayDate(leave.from_date))}</td><td>${esc(displayDate(leave.to_date))}</td><td>${esc(leave.reason)}</td><td><span class="badge ${leave.status==="Approved"?"ok":leave.status==="Requested"?"warn":""}">${esc(leave.status)}</span></td><td>${esc(displayDateTime(leave.requested_at))}</td></tr>`))}</section></div>`;
+}
+function attendanceHours(start,end){
+  const from=new Date(start).getTime(),to=end?new Date(end).getTime():Date.now();
+  return Number.isFinite(from)&&Number.isFinite(to)?Math.max(0,(to-from)/3600000):0;
+}
+function attendanceDeviceId(){
+  const key="izm-homa-attendance-device-id";
+  let id=localStorage.getItem(key);
+  if(!id){id=crypto.randomUUID?crypto.randomUUID():`device-${Date.now()}-${Math.random().toString(36).slice(2)}`;localStorage.setItem(key,id);}
+  return id;
+}
+function attendanceLocation(){
+  return new Promise((resolve,reject)=>{
+    if(!navigator.geolocation){reject(new Error("This browser does not support location access"));return;}
+    navigator.geolocation.getCurrentPosition(
+      position=>resolve({latitude:position.coords.latitude,longitude:position.coords.longitude}),
+      error=>reject(new Error(error.code===1?"Location permission is required to check in":error.code===3?"Location request timed out. Try again":"Could not get your location")),
+      {enableHighAccuracy:true,timeout:15000,maximumAge:0}
+    );
+  });
+}
+async function loadMyAttendance(page=state.page){
+  state.myAttendanceError="";
+  try{const data=await api("/api/attendance/my");state.myAttendance={...data,loadedPage:page};}
+  catch(error){state.myAttendance={visits:[],leaves:[],loadedPage:page};state.myAttendanceError=error.message;}
+  if(state.page===page)render();
+}
+async function submitAttendanceCheckIn(){
+  const button=$("#attendanceCheckIn"),message=$("#attendanceActionMessage");
+  if(button)button.disabled=true;
+  if(message)message.textContent="Getting your location…";
+  try{
+    const location=await attendanceLocation();
+    await api("/api/attendance/check-in",{method:"POST",body:JSON.stringify({...location,device_id:attendanceDeviceId()})});
+    toast("Checked in");
+    await loadMyAttendance("attendance-check");
+  }catch(error){if(message)message.textContent=error.message;toast(error.message);if(button)button.disabled=false;}
+}
+async function submitAttendanceCheckOut(){
+  const button=$("#attendanceCheckOut");if(button)button.disabled=true;
+  try{await api("/api/attendance/check-out",{method:"POST",body:"{}"});toast("Checked out");await loadMyAttendance("attendance-check");}
+  catch(error){toast(error.message);if(button)button.disabled=false;}
 }
 function deliveryNotesKey(){return `izm-homa-delivery-notes-${state.user?.employee_id||state.user?.username||"delivery"}`;}
 function calculatorKey(key){const d=$("#calculatorDisplay");if(!d)return;let v=d.value||"";if(key==="C"){d.value="";return;}if(key==="⌫"){d.value=v.slice(0,-1);return;}if(key==="="){try{d.value=String(calculateExpression(v));}catch{d.value="Error";}return;}if(key==="%"){const m=v.match(/(\d*\.?\d+)$/);if(m){d.value=v.slice(0,-m[0].length)+String(Number(m[0])/100);}return;}if(key==="÷")key="/";if(key==="×")key="*";if(key==="−")key="-";if(key==="%")key="%";if(v==="Error")v="";d.value=v+key;}
@@ -627,6 +698,130 @@ async function loadReports(force=false){if(state.reportData&&!force)return;try{c
 function expensePage(){
   return `<div class="pagehead"><div><h2>Expenses</h2><p class="muted">Operational expense register with add, edit and delete.</p></div><button class="primary small-btn" id="newExpense">＋ Add Expense</button></div><div id="expenseEditor"></div><div class="date-range-filter"><label>From<input id="expenseFrom" type="date"></label><label>To<input id="expenseTo" type="date" value="${today()}"></label><button class="secondary" id="applyExpenseDates">Apply Dates</button></div><div id="expenseTable">${table(["Date","Expense","Category","Amount","Expense By","Paid To","Mode","Status","Notes",""],state.expenses.map(e=>`<tr><td>${esc(displayDate(e.expense_date))}</td><td><b>${esc(e.title)}</b></td><td>${esc(e.category||"")}</td><td>${money(e.amount)}</td><td>${esc(e.expense_by||"—")}</td><td>${esc(e.paid_to||"—")}</td><td>${esc(e.payment_mode||"—")}</td><td>${esc(e.payment_status||"Paid")}</td><td>${esc(e.notes||"")}</td><td><button class="link-btn" data-edit-x="${e.id}">Edit</button> <button class="link-btn danger" data-del-x="${e.id}">Delete</button></td></tr>`))}</div>`;
 }
+function attendanceLocalDateTime(date){
+  const d=date||new Date(),local=new Date(d.getTime()-d.getTimezoneOffset()*60000);
+  return local.toISOString().slice(0,16);
+}
+function attendanceIso(value){return new Date(value).toISOString();}
+function attendanceMonthBounds(month){
+  const [year,monthNo]=month.split("-").map(Number);
+  return {from:attendanceLocalDateTime(new Date(year,monthNo-1,1,0,0)),to:attendanceLocalDateTime(new Date(year,monthNo,0,23,59,59))};
+}
+function attendanceDays(from,to){
+  const result=[];
+  if(!from||!to||from>to)return result;
+  const start=new Date(`${from}T12:00:00`),end=new Date(`${to}T12:00:00`);
+  while(start<=end){result.push(`${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,"0")}-${String(start.getDate()).padStart(2,"0")}`);start.setDate(start.getDate()+1);}
+  return result;
+}
+function attendanceDayEntries(employeeId,date,visits){
+  const start=new Date(`${date}T00:00:00`).getTime(),end=start+86400000;
+  return visits.filter(row=>Number(row.employee_id)===Number(employeeId)&&new Date(row.check_in_at).getTime()<end&&new Date(row.check_out_at||Date.now()).getTime()>start);
+}
+function attendanceDayHours(entries,date){
+  const start=new Date(`${date}T00:00:00`).getTime(),end=start+86400000;
+  return entries.reduce((sum,row)=>{
+    const visitStart=Math.max(start,new Date(row.check_in_at).getTime());
+    const visitEnd=Math.min(end,new Date(row.check_out_at||Date.now()).getTime());
+    return sum+Math.max(0,visitEnd-visitStart)/3600000;
+  },0);
+}
+function attendanceDayLeaves(employeeId,date,leaves){
+  return leaves.filter(leave=>Number(leave.employee_id)===Number(employeeId)&&leave.from_date<=date&&leave.to_date>=date);
+}
+function buildAttendanceSummaries(data,from,to){
+  const days=attendanceDays(from.slice(0,10),to.slice(0,10)).filter(date=>date<=today());
+  const fromMs=new Date(from).getTime(),toMs=new Date(to).getTime();
+  return (data.employees||[]).filter(employee=>!state.attendanceAdminEmployee||String(employee.id)===String(state.attendanceAdminEmployee)).map(employee=>{
+    const visits=(data.visits||[]).filter(row=>Number(row.employee_id)===Number(employee.id));
+    const leaves=(data.leaves||[]).filter(row=>Number(row.employee_id)===Number(employee.id));
+    const hours=visits.reduce((sum,row)=>{
+      const start=Math.max(fromMs,new Date(row.check_in_at).getTime());
+      const end=Math.min(toMs,new Date(row.check_out_at||Date.now()).getTime());
+      return sum+Math.max(0,end-start)/3600000;
+    },0);
+    const visitsStarted=visits.filter(row=>new Date(row.check_in_at).getTime()>=fromMs&&new Date(row.check_in_at).getTime()<=toMs).length;
+    const absences=days.filter(date=>attendanceDayEntries(employee.id,date,visits).length===0).map(date=>{
+      const reasons=attendanceDayLeaves(employee.id,date,leaves).map(leave=>`${leave.status}: ${leave.reason}`).join(" | ");
+      return {date,reason:reasons||"No reason recorded"};
+    });
+    return {employee,hours,visitsStarted,absences,leaves};
+  });
+}
+function attendanceAdminPage(){
+  const defaultFrom=attendanceLocalDateTime(new Date(new Date().getFullYear(),new Date().getMonth(),1,0,0));
+  const filters=state.attendanceAdminFilters||{from:defaultFrom,to:attendanceLocalDateTime()};
+  const data=state.attendanceAdminData;
+  const summaries=data?buildAttendanceSummaries(data,filters.from,filters.to):[];
+  const dashboardRows=summaries.map(summary=>`<tr><td><b>${esc(summary.employee.name)}</b></td><td>${summary.hours.toFixed(2)}</td><td>${summary.visitsStarted}</td><td>${summary.absences.length?`<details><summary>${summary.absences.length} day(s)</summary>${summary.absences.map(day=>`<div>${esc(displayDate(day.date))}: ${esc(day.reason)}</div>`).join("")}</details>`:"None"}</td></tr>`);
+  const leaveRows=(data?.leaves||[]).map(leave=>`<tr><td><b>${esc(leave.employee_name)}</b></td><td>${esc(displayDate(leave.from_date))} – ${esc(displayDate(leave.to_date))}</td><td>${esc(leave.reason)}</td><td><span class="badge ${leave.status==="Approved"?"ok":leave.status==="Requested"?"warn":""}">${esc(leave.status)}</span></td><td>${esc(displayDateTime(leave.requested_at))}</td><td>${leave.status==="Requested"?`<button class="link-btn" data-review-leave="${leave.id}" data-leave-status="Approved">Approve</button> <button class="link-btn danger" data-review-leave="${leave.id}" data-leave-status="Rejected">Reject</button>`:esc(leave.reviewed_by||"—")}</td></tr>`);
+  const employees=data?.employees||[];
+  const reportEmployee=state.attendanceReportEmployee||String(employees[0]?.id||"");
+  const reportMonth=state.attendanceReportMonth||today().slice(0,7);
+  const monthData=state.attendanceMonthData;
+  const monthVisits=monthData?.visits||[];
+  const monthLeaves=monthData?.leaves||[];
+  const days=attendanceDays(`${reportMonth}-01`,`${reportMonth}-${String(new Date(Number(reportMonth.slice(0,4)),Number(reportMonth.slice(5,7)),0).getDate()).padStart(2,"0")}`);
+  const todayDate=today(),todayInMonth=reportMonth===todayDate.slice(0,7),todayVisits=todayInMonth?attendanceDayEntries(reportEmployee,todayDate,monthVisits):[];
+  const todayLeaves=attendanceDayLeaves(reportEmployee,todayDate,monthLeaves);
+  const firstTodayVisit=[...todayVisits].sort((a,b)=>a.check_in_at.localeCompare(b.check_in_at))[0];
+  const lastTodayCheckout=[...todayVisits].filter(v=>v.check_out_at).sort((a,b)=>b.check_out_at.localeCompare(a.check_out_at))[0];
+  const todayRows=[`<tr><td>${esc(displayDate(todayDate))}</td><td>${todayInMonth&&firstTodayVisit?esc(displayDateTime(firstTodayVisit.check_in_at)):"—"}</td><td>${!todayInMonth?"—":todayVisits.some(v=>!v.check_out_at)?"In progress":lastTodayCheckout?esc(displayDateTime(lastTodayCheckout.check_out_at)):"—"}</td><td>${!monthData||!todayInMonth?"—":todayVisits.length?"No":"Yes"}</td><td>${todayInMonth&&todayLeaves.length?todayLeaves.map(x=>`${esc(x.status)}: ${esc(x.reason)}`).join("<br>"):"—"}</td></tr>`];
+  const monthRows=days.map(date=>{
+    const entries=attendanceDayEntries(reportEmployee,date,monthVisits),leaveEntries=attendanceDayLeaves(reportEmployee,date,monthLeaves);
+    const future=date>today(),status=entries.length?"Present":leaveEntries.length?leaveEntries.map(x=>`${x.status}: ${x.reason}`).join(" | "):future?"Upcoming":"Absent";
+    return `<tr><td>${esc(displayDate(date))}</td><td>${attendanceDayHours(entries,date).toFixed(2)}</td><td>${entries.length}</td><td>${entries.length?"No":future?"—":"Yes"}</td><td>${esc(status)}</td></tr>`;
+  });
+  return `<div class="attendance-page"><div class="pagehead"><div><h2>Manage Attendance</h2><p class="muted">Review delivery visits, hours, missed days and leave requests.</p></div><button type="button" class="secondary" id="attendanceExportCsv">Export CSV</button></div>
+    <section class="attendance-panel"><h3>Attendance Dashboard</h3><div class="attendance-filters"><label>From<input id="attendanceFrom" type="datetime-local" value="${esc(filters.from)}"></label><label>To<input id="attendanceTo" type="datetime-local" value="${esc(filters.to)}"></label><label>Delivery Boy<select id="attendanceEmployeeFilter"><option value="">All delivery boys</option>${employees.map(e=>`<option value="${e.id}" ${String(state.attendanceAdminEmployee||"")===String(e.id)?"selected":""}>${esc(e.name)}</option>`).join("")}</select></label><button type="button" class="primary small-btn" id="attendanceApplyFilters">Apply Filters</button></div>${state.attendanceAdminError?`<p class="error">${esc(state.attendanceAdminError)}</p>`:""}${data?table(["Delivery Boy","Total Hours","Factory Visits","Days Not Attended + Reason"],dashboardRows):`<p class="muted">Loading attendance…</p>`}</section>
+    <section class="attendance-panel"><h3>Leave Requests</h3>${table(["Delivery Boy","Dates","Reason","Status","Requested","Action"],leaveRows)}</section>
+    <section class="attendance-panel"><h3>Laborer and Employee Attendance</h3><div class="attendance-filters"><label>Employee<select id="attendanceReportEmployee"><option value="">Select employee</option>${employees.map(e=>`<option value="${e.id}" ${String(reportEmployee)===String(e.id)?"selected":""}>${esc(e.name)}</option>`).join("")}</select></label><label>Month<input id="attendanceReportMonth" type="month" value="${esc(reportMonth)}"></label></div>${state.attendanceMonthError?`<p class="error">${esc(state.attendanceMonthError)}</p>`:""}<h4>Today View</h4>${table(["Date","In Time","Out Time","Absent","Leave Status"],todayRows)}<h4>Monthly Report</h4>${monthData?table(["Date","Hours","Visits","Absent","Leave / Attendance Status"],monthRows):`<p class="muted">Loading monthly report…</p>`}</section></div>`;
+}
+async function fetchAttendanceAdmin(from,to,employeeId=""){
+  const params=new URLSearchParams({from:attendanceIso(from),to:attendanceIso(to),from_date:from.slice(0,10),to_date:to.slice(0,10)});
+  if(employeeId)params.set("employee_id",employeeId);
+  return api(`/api/attendance/admin?${params.toString()}`);
+}
+async function loadAttendanceAdmin(){
+  const from=$("#attendanceFrom")?.value||"",to=$("#attendanceTo")?.value||"",employee=$("#attendanceEmployeeFilter")?.value||"";
+  if(!from||!to||from>to){state.attendanceAdminError="From date-time must be before To date-time.";state.attendanceAdminData=null;state.attendanceAdminLoaded=true;render();return;}
+  state.attendanceAdminLoading=true;state.attendanceAdminError="";
+  try{
+    state.attendanceAdminFilters={from,to};state.attendanceAdminEmployee=employee;
+    state.attendanceAdminData=await fetchAttendanceAdmin(from,to,employee);
+    state.attendanceAdminLoaded=true;
+  }catch(error){state.attendanceAdminError=error.message;state.attendanceAdminLoaded=true;state.attendanceAdminData=null;}
+  state.attendanceAdminLoading=false;if(state.page==="attendance")render();
+}
+async function loadAttendanceMonth(){
+  const month=$("#attendanceReportMonth")?.value||today().slice(0,7),employee=$("#attendanceReportEmployee")?.value||"";
+  if(!month||!employee){state.attendanceMonthData=null;state.attendanceReportMonth=month;state.attendanceReportEmployee=employee;render();return;}
+  state.attendanceReportMonth=month;state.attendanceReportEmployee=employee;state.attendanceMonthLoading=true;state.attendanceMonthError="";
+  const bounds=attendanceMonthBounds(month);
+  try{state.attendanceMonthData=await fetchAttendanceAdmin(bounds.from,bounds.to,employee);state.attendanceMonthLoaded=true;}
+  catch(error){state.attendanceMonthError=error.message;state.attendanceMonthData=null;state.attendanceMonthLoaded=true;}
+  state.attendanceMonthLoading=false;if(state.page==="attendance")render();
+}
+function exportAttendanceCsv(){
+  const data=state.attendanceAdminData,filters=state.attendanceAdminFilters;if(!data||!filters){toast("Load attendance data before exporting");return;}
+  const summaries=buildAttendanceSummaries(data,filters.from,filters.to),rows=[["Delivery Boy","From","To","Total Hours","Factory Visits","Absent Date","Absence Reason","Leave From","Leave To","Leave Reason","Leave Status"]];
+  summaries.forEach(summary=>{
+    if(summary.absences.length)summary.absences.forEach(day=>rows.push([summary.employee.name,filters.from,filters.to,summary.hours.toFixed(2),summary.visitsStarted,day.date,day.reason,"","","",""]));
+    else rows.push([summary.employee.name,filters.from,filters.to,summary.hours.toFixed(2),summary.visitsStarted,"","","","","",""]);
+    summary.leaves.forEach(leave=>rows.push([summary.employee.name,filters.from,filters.to,summary.hours.toFixed(2),summary.visitsStarted,"","",leave.from_date,leave.to_date,leave.reason,leave.status]));
+  });
+  const csv=rows.map(row=>row.map(value=>{
+    const text=String(value??"");
+    const safe=/^[\t\r ]*[=+\-@]/.test(text)?`'${text}`:text;
+    return `"${safe.replace(/"/g,'""')}"`;
+  }).join(",")).join("\r\n");
+  const url=URL.createObjectURL(new Blob([`\uFEFF${csv}`],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;link.download=`attendance-${today()}.csv`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function reviewAttendanceLeave(id,status){
+  try{await api(`/api/attendance/leaves/${id}`,{method:"PUT",body:JSON.stringify({status})});state.attendanceAdminLoaded=false;await loadAttendanceAdmin();toast(`Leave request ${status.toLowerCase()}`);}
+  catch(error){toast(error.message);}
+}
 function expenseForm(e={}){
   return `<div class="form editor compact-editor"><h3>Expense Entry</h3><div class="grid"><div class="field"><label>Expense Title *<input id="xTitle" required value="${esc(e.title||"")}"></label></div><div class="field"><label>Category<input id="xCat" value="${esc(e.category||"General")}" placeholder="Transport, utilities, purchase…"></label></div><div class="field"><label>Amount (₹) *<input id="xAmt" type="number" min="0.01" step="0.01" required value="${Number(e.amount||0)}"></label></div><div class="field"><label>Expense Date<input id="xDate" type="date" value="${esc(e.expense_date||today())}"></label></div><div class="field"><label>Expense By<input id="xBy" value="${esc(e.expense_by||state.user.display_name||state.user.username)}"></label></div><div class="field"><label>Paid To / Vendor<input id="xPaidTo" value="${esc(e.paid_to||"")}"></label></div><div class="field"><label>Payment Mode<select id="xMode">${["Cash","UPI","Bank Transfer","Card","Cheque","Other"].map(v=>`<option ${v===(e.payment_mode||"Cash")?"selected":""}>${v}</option>`).join("")}</select></label></div><div class="field"><label>Payment Status<select id="xStatus">${["Paid","Not Paid","Partially Paid"].map(v=>`<option ${v===(e.payment_status||"Paid")?"selected":""}>${v}</option>`).join("")}</select></label></div><div class="field"><label>Reference / UTR No.<input id="xRef" value="${esc(e.reference_no||"")}"></label></div><div class="field"><label>Receipt / Invoice No.<input id="xReceipt" value="${esc(e.receipt_no||"")}"></label></div><div class="field"><label>Tax / GST Amount<input id="xTax" type="number" min="0" step="0.01" value="${Number(e.tax_amount||0)}"></label></div><div class="field"><label>Approved By<input id="xApproved" value="${esc(e.approved_by||"")}"></label></div><div class="field full"><label>Notes / Business Purpose<textarea id="xNotes">${esc(e.notes||"")}</textarea></label></div></div><div class="actions"><button class="secondary" id="cancelExpense">Cancel</button> <button class="primary small-btn" id="saveExpense" data-id="${e.id||""}">Save Expense</button></div></div>`;
 }
@@ -681,15 +876,55 @@ function deliverySupermarketsPage(){
     const cleanPhone = String(s.whatsapp_no || s.phone || '').replace(/\D/g, '');
     const wa = cleanPhone ? `<a href="https://wa.me/91${esc(cleanPhone)}" target="_blank" class="contact-wa-btn" title="WhatsApp Chat">💬 WhatsApp</a>` : '';
     const contactLinks = `<div class="contact-links">${phone}${wa}</div>`;
-    const action = `<button type="button" class="primary small-btn" data-bill-store="${s.id}">📝 Bill This Store</button>`;
-    return `<tr><td><b>${code}</b></td><td><b>${batch}</b></td><td>${nameBox}</td><td>${loc}</td><td>${esc(s.address || '—')}</td><td>${contactLinks || '—'}</td><td>${action}</td></tr>`;
+    const action = `<button type="button" class="link-btn" data-edit-delivery-store="${s.id}">Edit</button> <button type="button" class="primary small-btn" data-bill-store="${s.id}">📝 Bill This Store</button>`;
+    return `<tr><td><b>${code}</b></td><td><b>${batch}</b></td><td>${nameBox}</td><td>${loc}</td><td>${contactLinks || '—'}</td><td>${action}</td></tr>`;
   });
-  return `<div class="pagehead"><div><h2>My Supermarkets</h2><p class="muted">Supermarkets assigned to your delivery route with phone/WhatsApp contacts and instant billing shortcut.</p></div></div>
+  return `<div class="pagehead"><div><h2>My Supermarkets</h2><p class="muted">Supermarkets assigned to your delivery route. Update store contact details or start a bill.</p></div></div>
   <div class="stats">${card("ASSIGNED SUPERMARKETS", assignedStores.length, "On your route", "green")}</div>
-  ${table(["ID No.", "Batch No.", "Supermarket", "Area / City", "Address", "Contact", "Action"], rows)}`;
+  <div id="deliveryStoreEditor"></div>${table(["ID No.", "Batch No.", "Supermarket", "Area / City", "Contact", "Action"], rows)}`;
+}
+
+function deliveryStoreForm(s){
+  return `<div class="form compact-editor"><h3>Edit Supermarket Details</h3><div class="grid">
+    <div class="field"><label>Supermarket Name<input id="dsName" required value="${esc(s.name||"")}"></label></div>
+    <div class="field"><label>Company / Legal Name<input id="dsCompany" value="${esc(s.company_name||"")}"></label></div>
+    <div class="field"><label>Contact Person<input id="dsContact" value="${esc(s.contact_person||"")}"></label></div>
+    <div class="field"><label>Phone<input id="dsPhone" value="${esc(s.phone||"")}"></label></div>
+    <div class="field"><label>WhatsApp No.<input id="dsWhatsApp" value="${esc(s.whatsapp_no||"")}"></label></div>
+    <div class="field"><label>Email<input id="dsEmail" type="email" value="${esc(s.email||"")}"></label></div>
+    <div class="field"><label>PIN Code<input id="dsPin" value="${esc(s.pincode||"")}"></label></div>
+    <div class="field"><label>Store GSTIN<input id="dsGst" value="${esc(s.gst_no||"")}"></label></div>
+    <div class="field"><label>Landmark<input id="dsLandmark" value="${esc(s.landmark||"")}"></label></div>
+    <div class="field full"><label>Notes<textarea id="dsNotes">${esc(s.notes||"")}</textarea></label></div>
+  </div><h3>Item-specific supermarket margins (%)</h3><p class="muted">Set a separate margin for each item. The selected supermarket's margin is applied during billing.</p>${marginEditorRows(s)}<div class="actions"><button type="button" class="secondary" id="cancelDeliveryStore">Cancel</button> <button type="button" class="primary small-btn" id="saveDeliveryStore" data-id="${s.id}">Save Details & Margins</button></div><div id="deliveryStoreMessage" class="error"></div></div>`;
 }
 
 function bindSupermarketsPage(){
+  document.querySelectorAll("[data-edit-delivery-store]").forEach(btn=>{
+    btn.onclick=()=>{
+      const store=state.stores.find(s=>Number(s.id)===Number(btn.dataset.editDeliveryStore));
+      if(!store)return;
+      $("#deliveryStoreEditor").innerHTML=deliveryStoreForm(store);
+      $("#cancelDeliveryStore").onclick=()=>{$("#deliveryStoreEditor").innerHTML="";};
+      $("#saveDeliveryStore").onclick=async()=>{
+        const id=Number($("#saveDeliveryStore").dataset.id),body={
+          name:$("#dsName").value.trim(),company_name:$("#dsCompany").value.trim(),
+          contact_person:$("#dsContact").value.trim(),phone:$("#dsPhone").value.trim(),
+          whatsapp_no:$("#dsWhatsApp").value.trim(),email:$("#dsEmail").value.trim(),
+          pincode:$("#dsPin").value.trim(),gst_no:$("#dsGst").value.trim(),
+          landmark:$("#dsLandmark").value.trim(),notes:$("#dsNotes").value.trim(),
+          item_margins:Object.fromEntries([...$("#deliveryStoreEditor").querySelectorAll("[data-margin-item]")].map(input=>[input.dataset.marginItem,Number(input.value||0)]))
+        };
+        try{
+          $("#deliveryStoreMessage").textContent="Saving…";
+          await api(`/api/stores/${id}/delivery-edit`,{method:"PUT",body:JSON.stringify(body)});
+          await loadData();render();toast("Supermarket details and margins saved");
+          showChangeAlert("SUPERMARKET UPDATED",`Supermarket "${body.name}" details and item margins updated.`);
+        }catch(e){$("#deliveryStoreMessage").textContent=e.message;toast(e.message);}
+      };
+      $("#deliveryStoreEditor").scrollIntoView({behavior:"smooth",block:"center"});
+    };
+  });
   document.querySelectorAll("[data-bill-store]").forEach(btn => {
     btn.onclick = () => {
       const storeId = Number(btn.dataset.billStore);
@@ -752,6 +987,8 @@ function dispatchPage(){
     <div class="dispatch-summary-strip">
       <div class="stat"><small>Items Dispatched</small><strong id="fdItemCount">0</strong></div>
       <div class="stat"><small>Total Units Sent Out</small><strong id="fdTotalQty">0</strong></div>
+      <div class="stat"><small>TAFTOON SENT OUT</small><strong id="fdTaftoonQty">0</strong></div>
+      <div class="stat"><small>LAVASH SENT OUT</small><strong id="fdLavashQty">0</strong></div>
     </div>
     <div class="actions"><button type="submit" class="primary save-btn" id="saveFdBtn">📤 Record Dispatch & Print Slip</button></div>
     <div id="fdMessage" class="error"></div>
@@ -823,15 +1060,20 @@ function renumberDispatchRows(){
 
 function updateDispatchSummary(){
   const rows = [...document.querySelectorAll("#fdRows tr")];
-  let totalQty = 0, count = 0;
+  let totalQty = 0, count = 0, taftoonQty=0, lavashQty=0;
   rows.forEach(tr => {
     const q = Number(tr.querySelector(".fd-row-qty")?.value || 0);
     const item = tr.querySelector(".fd-row-item")?.value;
     if(item && q > 0) count++;
     totalQty += q;
+    const kind=productionItemKind(state.items.find(x=>Number(x.id)===Number(item))?.name||"");
+    if(kind==="taftoon")taftoonQty+=q;
+    if(kind==="lavash")lavashQty+=q;
   });
   if($("#fdItemCount")) $("#fdItemCount").textContent = count;
   if($("#fdTotalQty")) $("#fdTotalQty").textContent = num(totalQty);
+  if($("#fdTaftoonQty"))$("#fdTaftoonQty").textContent=num(taftoonQty);
+  if($("#fdLavashQty"))$("#fdLavashQty").textContent=num(lavashQty);
 }
 
 function bindDispatchPage(){
@@ -979,6 +1221,9 @@ function dispatchRecordsPage(){
 function dispatchItemTotal(dispatches,kind){
   return (dispatches||[]).reduce((total,d)=>total+(d.items||[]).filter(i=>productionItemKind(i.item_name)===kind).reduce((sum,i)=>sum+Number(i.quantity||0),0),0);
 }
+function dispatchSingleItemTotal(dispatch,kind){
+  return (dispatch?.items||[]).filter(item=>productionItemKind(item.item_name)===kind).reduce((sum,item)=>sum+Number(item.quantity||0),0);
+}
 function renderDispatchRecordsTable(){
   const from = $("#fdRecFrom")?.value || "";
   const to = $("#fdRecTo")?.value || "";
@@ -1008,6 +1253,8 @@ function renderDispatchRecordsTable(){
       <td>${esc(d.destination || '—')}</td>
       <td class="dispatch-items-cell">${itemsSummary || '—'}</td>
       <td><b>${num(d.total_qty)}</b></td>
+      <td><b>${num(dispatchSingleItemTotal(d,"taftoon"))}</b></td>
+      <td><b>${num(dispatchSingleItemTotal(d,"lavash"))}</b></td>
       <td>${esc(d.created_by || '—')}</td>
       <td>
         <button class="link-btn" data-print-fd="${d.id}">Slip / Pass</button>
@@ -1018,7 +1265,7 @@ function renderDispatchRecordsTable(){
 
   if($("#fdRecordsTable")){
     $("#fdRecordsTable").innerHTML = table(
-      ["Dispatch No.", "Date", "Taken By", "Vehicle", "Destination", "Items Sent Out", "Total Units", "Recorded By", "Actions"],
+      ["Dispatch No.", "Date", "Taken By", "Vehicle", "Destination", "Items Sent Out", "Total Units", "Taftoon Units", "Lavash Units", "Recorded By", "Actions"],
       rows
     );
     bindDispatchRecordsActions();
@@ -1179,6 +1426,33 @@ function bindDeliveryVehicle(){
 
 function bindPage(){
   $("#dismissDashboardAlert")?.addEventListener("click",clearDashboardAlerts);
+  document.querySelectorAll("[data-attendance-page]").forEach(button=>button.addEventListener("click",()=>go(button.dataset.attendancePage)));
+  if(["attendance-check","attendance-history"].includes(state.page)){
+    if(state.myAttendance?.loadedPage!==state.page)loadMyAttendance(state.page);
+    $("#attendanceCheckIn")?.addEventListener("click",submitAttendanceCheckIn);
+    $("#attendanceCheckOut")?.addEventListener("click",submitAttendanceCheckOut);
+  }
+  if(state.page==="attendance-leave"){
+    const form=$("#attendanceLeaveForm");
+    $("#attendanceLeaveFrom")?.addEventListener("change",()=>{$("#attendanceLeaveTo").min=$("#attendanceLeaveFrom").value;});
+    form?.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const message=$("#attendanceLeaveMessage");
+      try{
+        await api("/api/attendance/leaves",{method:"POST",body:JSON.stringify({from_date:$("#attendanceLeaveFrom").value,to_date:$("#attendanceLeaveTo").value,reason:$("#attendanceLeaveReason").value})});
+        form.reset();if(message)message.textContent="Leave request submitted with status Requested.";toast("Leave request submitted");
+      }catch(error){if(message)message.textContent=error.message;toast(error.message);}
+    });
+  }
+  if(state.page==="attendance"){
+    $("#attendanceApplyFilters")?.addEventListener("click",()=>{state.attendanceAdminLoaded=false;loadAttendanceAdmin();});
+    $("#attendanceExportCsv")?.addEventListener("click",exportAttendanceCsv);
+    document.querySelectorAll("[data-review-leave]").forEach(button=>button.addEventListener("click",()=>reviewAttendanceLeave(button.dataset.reviewLeave,button.dataset.leaveStatus)));
+    $("#attendanceReportEmployee")?.addEventListener("change",()=>{state.attendanceMonthLoaded=false;loadAttendanceMonth();});
+    $("#attendanceReportMonth")?.addEventListener("change",()=>{state.attendanceMonthLoaded=false;loadAttendanceMonth();});
+    if(!state.attendanceAdminLoaded&&!state.attendanceAdminLoading)loadAttendanceAdmin();
+    if(!state.attendanceMonthLoaded&&!state.attendanceMonthLoading&&($("#attendanceReportEmployee")?.value||""))loadAttendanceMonth();
+  }
   if(state.page==="supermarkets"){bindSupermarketsPage();}
   if(state.page==="dispatch"){bindDispatchPage();}
   if(state.page==="dispatch-records"){bindDispatchRecordsPage();}
@@ -1192,6 +1466,9 @@ function bindPage(){
   if(state.user?.role==="delivery"){bindSharedNotes();}
   if(state.page==="reports"){loadReports();$("#applyReportFilters")?.addEventListener("click",()=>loadReports(true));}
   if(state.page==="billing"){
+    const updatePaymentQr=()=>$("#billingQrPanel")?.classList.toggle("hidden",!["QR Code","UPI ID"].includes($("#paymentMode")?.value||""));
+    $("#paymentMode")?.addEventListener("change",updatePaymentQr);
+    updatePaymentQr();
     $("#billCity")?.addEventListener("change",setAreas);    $("#billArea").onchange=()=>state.user?.role==="delivery"?setDeliveryAreaStores():setStores();$("#billStore").onchange=()=>{storeChanged();syncBatchFromStore();const selectedStore=storeById($("#billStore").value);if($("#billCode"))$("#billCode").value=selectedStore?.code_no|| (selectedStore?`S${String(selectedStore.id).padStart(4,"0")}`:"");};$("#billBatch").onchange=selectBatch;$("#billCustomer").onchange=customerChanged;
     $("#saleSupermarket").onchange=toggleSaleType;$("#saleDirect").onchange=toggleSaleType;
     const updateBillingNotes=()=>{
@@ -1228,8 +1505,8 @@ function bindPage(){
     };
     $("#addRow").onclick=addBillRow;$("#refreshBills").onclick=async()=>{await loadData();render();};$("#billSearch").oninput=renderBillHistory;$("#billHistoryFrom")?.addEventListener("change",renderBillHistory);$("#billHistoryTo")?.addEventListener("change",renderBillHistory);
     $("#discountPct").oninput=()=>syncDiscount("pct");$("#discountAmtInput").oninput=()=>syncDiscount("amount");
-    $("#clearBill").onclick=()=>{document.querySelector("#billRows").innerHTML="";$("#billForm").reset();$("#saleSupermarket").checked=true;resetBillingDefaults();toggleSaleType();addBillRow();calculateBill();updateWatermarks();};
-    $("#newBillBtn").onclick=()=>{document.querySelector("#billRows").innerHTML="";$("#billForm").reset();$("#saleSupermarket").checked=true;resetBillingDefaults();toggleSaleType();addBillRow();addBillRow();window.scrollTo({top:0,behavior:"smooth"});toast("New bill ready");updateWatermarks();};
+    $("#clearBill").onclick=()=>{document.querySelector("#billRows").innerHTML="";$("#billForm").reset();$("#saleSupermarket").checked=true;resetBillingDefaults();toggleSaleType();addBillRow();calculateBill();updateWatermarks();updatePaymentQr();};
+    $("#newBillBtn").onclick=()=>{document.querySelector("#billRows").innerHTML="";$("#billForm").reset();$("#saleSupermarket").checked=true;resetBillingDefaults();toggleSaleType();addBillRow();addBillRow();window.scrollTo({top:0,behavior:"smooth"});toast("New bill ready");updateWatermarks();updatePaymentQr();};
     addBillRow();addBillRow();toggleSaleType();renderBillHistory();$("#billForm").onsubmit=saveBill;$("#previewBillBtn")?.addEventListener("click",previewBillDraft);$("#billCode")?.addEventListener("change",()=>{const val=$("#billCode").value.trim().toUpperCase();const x=activeStores().find(v=>(v.code_no&&v.code_no.trim().toUpperCase()===val)||(`S${String(v.id).padStart(4,"0")}`===val));if(x){if(state.user?.role==="delivery"){const selectedArea=deliveryAreaCodes().find(code=>deliveryStoreMatchesArea(x,code))||"__others__";$("#billArea").value=selectedArea;setDeliveryAreaStores();}$("#billBatch").value=x.batch_no;selectBatch();}});$("#customerCode")?.addEventListener("change",()=>{const x=state.customers.find(v=>`C${String(v.id).padStart(4,"0")}`===$("#customerCode").value.trim().toUpperCase());if(x){$("#billCustomer").value=String(x.id);customerChanged();}});
   }
   if(state.page==="customers"){
@@ -1248,7 +1525,8 @@ function bindPage(){
     $("#newEmployee").onclick=()=>{$("#employeeEditor").innerHTML=employeeForm();bindEmployeeEditor();$("#employeeEditor").scrollIntoView({behavior:"smooth",block:"center"});};
     $("#newBatch").onclick=()=>{$("#batchEditor").innerHTML=batchForm();bindBatchEditor();$("#batchEditor").scrollIntoView({behavior:"smooth",block:"center"});};
     bindBatchRecords();
-    $("#batchDateFilter")?.addEventListener("change",()=>{state.batchDateFilter=$("#batchDateFilter").value;refreshBatchRecords();});
+    $("#batchFromFilter")?.addEventListener("change",()=>{state.batchDateFrom=$("#batchFromFilter").value;refreshBatchRecords();});
+    $("#batchToFilter")?.addEventListener("change",()=>{state.batchDateTo=$("#batchToFilter").value;refreshBatchRecords();});
     $("#batchKindFilter")?.addEventListener("change",()=>{state.batchKindFilter=$("#batchKindFilter").value;refreshBatchRecords();});
     $("#batchOldStockDate")?.addEventListener("change",syncOldStockQuantity);
     $("#batchOldStockItem")?.addEventListener("change",syncOldStockQuantity);

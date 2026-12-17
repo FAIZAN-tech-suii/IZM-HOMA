@@ -91,3 +91,17 @@ npx wrangler d1 execute izm-homa-business-db --remote --file=upgrade-v23.sql
 ```
 
 `migrations/0008_manual_bill_number.sql` contains the same schema change for databases managed through Wrangler migrations. Use only one migration path for a database.
+
+## v24 attendance module
+- Delivery users have separate Check In / Check Out, Request Leave and My History home cards. Check-in records location and an app-generated device ID; only one visit can remain open per delivery user.
+- Admins and managers can use **Manage Attendance** after Expenses to review hours, visits, absences and leave, approve/reject requests, export CSV, and view employee daily/monthly reports.
+- Existing delivery assignment and billing flows are unchanged.
+
+### v24 database update
+Back up the production D1 database first, then apply `upgrade-v24.sql` exactly once for databases maintained with the versioned upgrade scripts:
+
+```powershell
+npx wrangler d1 execute izm-homa-business-db --remote --file=upgrade-v24.sql
+```
+
+`migrations/0009_attendance.sql` provides the equivalent update for Wrangler migration-managed databases. Use only one migration path per database, then deploy with `npx wrangler deploy`.
